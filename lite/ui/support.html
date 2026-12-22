@@ -1,0 +1,122 @@
+<!doctype html>
+<!-- Adapted from Coucou (c) 2026 Louis Raillé, MIT License. -->
+<!-- The support card: a small glass card in the bottom-right corner, shown
+     when Lite starts (`support.rs`), ported from the full Glowtune. The close
+     button unlocks after a countdown; "Don't show this again" works at once. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support Glowtune</title>
+<style>
+  @font-face {
+    font-family: "Instrument Sans Variable";
+    src: url("fonts/instrument-sans-latin-standard-normal.woff2") format("woff2");
+    font-weight: 400 700; font-stretch: 75% 100%;
+  }
+  @font-face {
+    font-family: "Bricolage Grotesque Variable";
+    src: url("fonts/bricolage-grotesque-latin-standard-normal.woff2") format("woff2");
+    font-weight: 200 800; font-stretch: 75% 100%;
+  }
+  :root {
+    --c1: #8b7cff; --c2: #5ca0ff;
+    --ink: #f2eff7; --soft: rgba(242, 239, 247, .62); --faint: rgba(242, 239, 247, .38);
+    --hairline: rgba(255, 255, 255, .08); --tint: rgba(20, 17, 28, .5); --radius: 14px;
+    color-scheme: dark;
+  }
+  html, body { margin: 0; overflow: hidden; background: transparent; }
+  main {
+    font-family: "Instrument Sans Variable", "Segoe UI Variable Text", system-ui, sans-serif;
+    color: var(--ink); height: 100vh; box-sizing: border-box; padding: 20px; user-select: none;
+    background:
+      radial-gradient(120% 90% at 0% 0%, color-mix(in oklab, var(--c1) 26%, transparent), transparent 62%),
+      radial-gradient(90% 70% at 100% 100%, color-mix(in oklab, var(--c2) 14%, transparent), transparent 70%),
+      var(--tint);
+    animation: rise 380ms cubic-bezier(.2, .9, .25, 1) both;
+  }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+  @media (prefers-reduced-motion: reduce) { main { animation: none; } }
+  header { display: flex; gap: 14px; align-items: flex-start; }
+  .mark { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px;
+    background: linear-gradient(135deg, var(--c1), var(--c2)); box-shadow: 0 6px 22px color-mix(in oklab, var(--c1) 45%, transparent); }
+  .mark svg { width: 22px; height: 22px; fill: #fff; }
+  .titles { flex: 1; min-width: 0; }
+  h1 { margin: 0; font-family: "Bricolage Grotesque Variable", "Segoe UI Variable Display", system-ui, sans-serif; font-size: 20px; font-weight: 740; font-stretch: 90%; line-height: 1.2; }
+  p { margin: 5px 0 0; font-size: 13px; line-height: 18px; color: var(--soft); }
+  button { border: 1px solid var(--hairline); border-radius: calc(var(--radius) * .7); background: rgba(255, 255, 255, .07); font: inherit; font-size: 13px; color: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { background: rgba(255, 255, 255, .12); }
+  button:focus-visible { outline: 2px solid color-mix(in oklab, var(--c1) 70%, #fff); outline-offset: 2px; }
+  .x { position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .x:disabled { cursor: default; color: var(--faint); }
+  .ring { position: absolute; inset: 0; width: 30px; height: 30px; transform: rotate(-90deg); fill: none; stroke: var(--c1); stroke-width: 2; stroke-dasharray: 81.7; }
+  .cross { width: 15px; height: 15px; fill: none; stroke: var(--soft); stroke-width: 2; stroke-linecap: round; }
+  .actions { display: grid; gap: 8px; margin-top: 18px; }
+  .actions button { height: 38px; font-weight: 620; }
+  .actions .primary, .actions .primary:hover:not(:disabled) { border-color: transparent; background: linear-gradient(135deg, var(--c1), color-mix(in oklab, var(--c2) 80%, var(--c1))); color: #fff; }
+  .actions .primary:hover { filter: brightness(1.1); }
+  .quiet { display: block; margin: 12px auto 0; border: 0; background: none; color: var(--faint); font-size: 12.5px; }
+  .quiet:hover:not(:disabled) { background: none; color: var(--soft); text-decoration: underline; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <header data-tauri-drag-region>
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-7.5-10.6A4.4 4.4 0 0 1 12 7.3a4.4 4.4 0 0 1 7.5 3.1C19.5 16.4 12 21 12 21z"/></svg></span>
+    <div class="titles" data-tauri-drag-region>
+      <h1>Enjoying Glowtune Lite?</h1>
+      <p>Glowtune is free and open source. A coffee or a star helps us keep building.</p>
+    </div>
+    <button class="x" id="close" disabled title="Close" aria-label="Close">
+      <svg class="ring" id="ring" viewBox="0 0 30 30" aria-hidden="true"><circle id="circle" cx="15" cy="15" r="13"/></svg>
+      <span id="count"></span>
+      <svg class="cross hidden" id="cross" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </header>
+  <div class="actions">
+    <button class="primary" data-link="kofi">☕ Support us on Ko-fi</button>
+    <button data-link="star">⭐ Star us on GitHub</button>
+  </div>
+  <button class="quiet" id="never">Don't show this again</button>
+</main>
+<script>
+  const call = (cmd, args = {}) => window.__TAURI__.core.invoke("lite", { cmd, args });
+  const $ = id => document.getElementById(id);
+  const close = () => window.__TAURI__.window.getCurrentWindow().close();
+
+  // The song's colours.
+  call("get_state").then(state => {
+    const [a, b] = state.palette || [];
+    if (a) {
+      document.documentElement.style.setProperty("--c1", a);
+      document.documentElement.style.setProperty("--c2", b || a);
+    }
+  }).catch(console.warn);
+
+  const SECONDS = 10;
+  const end = Date.now() + SECONDS * 1000;
+  function tick() {
+    const left = Math.max(0, end - Date.now());
+    $("circle").style.strokeDashoffset = 81.7 * (1 - left / (SECONDS * 1000));
+    $("count").textContent = left ? Math.ceil(left / 1000) : "";
+    if (left) return;
+    clearInterval(timer);
+    $("ring").classList.add("hidden");
+    $("cross").classList.remove("hidden");
+    $("close").disabled = false;
+    $("close").title = "Close (Esc)";
+  }
+  const timer = setInterval(tick, 100);
+  tick();
+
+  $("close").addEventListener("click", close);
+  window.addEventListener("keydown", event => { if (event.key === "Escape" && !$("close").disabled) close(); });
+  document.querySelectorAll("[data-link]").forEach(button => button.addEventListener("click", () => call("open_link", { to: button.dataset.link })));
+  $("never").addEventListener("click", async () => {
+    try { await call("support_never"); } catch (error) { console.warn(error); }
+    close();
+  });
+</script>
+</body>
+</html>

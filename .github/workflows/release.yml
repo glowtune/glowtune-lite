@@ -1,0 +1,86 @@
+# Builds the Windows installer from a version tag (git tag v0.1.1, then push
+# the tag) with its update signature and latest.json, and attaches them to a
+# DRAFT release. Test the installer, then publish the draft as "Latest": only
+# then are installed copies offered the update.
+#
+# Needs, once:
+#   - the public half of Lite's update key in lite/tauri.conf.json
+#     (plugins.updater.pubkey);
+#   - the repo secrets TAURI_SIGNING_PRIVATE_KEY (the key file's contents) and
+#     TAURI_SIGNING_PRIVATE_KEY_PASSWORD. The private key never goes in the repo.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.96.1
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check the version and the update key
+        shell: bash
+        run: |
+          version=$(node -p "require('./lite/tauri.conf.json').version")
+          crate=$(sed -n 's/^version = "\(.*\)"/\1/p' lite/Cargo.toml | head -n 1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ] || [ "$version" != "$crate" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, tauri.conf.json $version and Cargo.toml $crate must be the same version"
+            exit 1
+          fi
+          pubkey=$(node -p "require('./lite/tauri.conf.json').plugins.updater.pubkey")
+          if [ -z "$pubkey" ]; then
+            echo "::error::plugins.updater.pubkey is empty in lite/tauri.conf.json: installed copies couldn't verify this update"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: cargo test --locked --workspace
+
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version 2.12.4 --locked
+
+      - name: Build the installer
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          cd lite
+          cargo tauri build --config tauri.updater.conf.json
+
+      # GitHub changes spaces in file names on upload, so none are used.
+      - name: Checksums and update manifest
+        shell: bash
+        run: |
+          cd target/release/bundle/nsis
+          exe="Glowtune-Lite_${VERSION}_x64-setup.exe"
+          mv "Glowtune Lite_${VERSION}_x64-setup.exe" "$exe"
+          mv "Glowtune Lite_${VERSION}_x64-setup.exe.sig" "$exe.sig"
+          test -s "$exe" && test -s "$exe.sig"
+          sha256sum *.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          node "$GITHUB_WORKSPACE/scripts/latest-json.mjs" "$VERSION" "$exe.sig" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$exe" \
+            "$GITHUB_WORKSPACE/docs/release-notes-$VERSION.md" > latest.json
+          cat latest.json
+
+      - name: Draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd target/release/bundle/nsis
+          exe="Glowtune-Lite_${VERSION}_x64-setup.exe"
+          gh release create "$GITHUB_REF_NAME" "$exe" "$exe.sig" latest.json SHA256SUMS.txt \
+            --draft --title "Glowtune Lite $VERSION" --generate-notes

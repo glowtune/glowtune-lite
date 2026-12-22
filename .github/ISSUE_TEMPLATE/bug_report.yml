@@ -1,0 +1,60 @@
+name: Something isn't working
+description: Report a bug. A screenshot and a few lines are enough.
+labels: [bug]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did it happen?
+      options:
+        - Lyrics
+        - Wallpaper
+        - Clock
+        - Edge glow
+        - Album art card
+        - My colours
+        - More than one screen
+        - Shortcuts or the quick panel
+        - Settings
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What you did, what happened, and what you expected instead.
+      placeholder: |
+        I turned on the wallpaper on my second screen and it stayed black.
+        I expected the same wallpaper as on the first one.
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot or screen recording
+      description: Drag images or videos into this box. Hide anything private (emails, account names) first.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Glowtune Lite version
+      description: Shown in Settings → About.
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2
+  - type: input
+    id: player
+    attributes:
+      label: Which music app was playing?
+  - type: dropdown
+    id: again
+    attributes:
+      label: Does it happen every time?
+      options:
+        - Every time
+        - Sometimes
+        - Only once so far

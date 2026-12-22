@@ -1,0 +1,5 @@
+target/
+lite/gen/schemas/
+builds/
+node_modules/
+*.log

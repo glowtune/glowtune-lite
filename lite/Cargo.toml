@@ -1,0 +1,43 @@
+[package]
+name = "glowtune-lite"
+description = "Glowtune Lite: synced lyrics, an edge glow and a music wallpaper for whatever you play"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "glowtune-lite"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+# A plain `cargo build` makes the real app (pages served from `ui/`), no dev server.
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-updater = "2"
+tauri-plugin-single-instance = "2.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+# The Settings window's small pictures.
+image = { version = "0.25", default-features = false, features = ["png"] }
+tokio = { version = "1", features = ["macros"] }
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "ansi", "env-filter"] }
+media_source = { path = "../crates/media_source" }
+analysis = { path = "../crates/analysis" }
+audio_capture = { path = "../crates/audio_capture" }
+lyrics = { path = "../crates/lyrics" }
+overlay = { path = "../crates/overlay" }
+native_ui = { path = "../crates/native_ui" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_Registry", "Win32_System_LibraryLoader", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+# Release profile lives in the workspace root Cargo.toml.

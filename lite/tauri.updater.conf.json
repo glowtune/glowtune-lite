@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "createUpdaterArtifacts": true,
+    "resources": { "../LICENSE": "LICENSE.txt", "../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.txt" }
+  }
+}

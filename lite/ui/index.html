@@ -1,0 +1,1437 @@
+<!doctype html>
+<!-- Adapted from Coucou (c) 2026 Louis Raillé, MIT License. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glowtune Lite</title>
+<style>
+  @font-face {
+    font-family: "Instrument Sans Variable";
+    src: url("fonts/instrument-sans-latin-standard-normal.woff2") format("woff2");
+    font-weight: 400 700; font-stretch: 75% 100%;
+  }
+  @font-face {
+    font-family: "Bricolage Grotesque Variable";
+    src: url("fonts/bricolage-grotesque-latin-standard-normal.woff2") format("woff2");
+    font-weight: 200 800; font-stretch: 75% 100%;
+  }
+  :root {
+    --ground: #16131a; --side: #121015; --raised: #1f1b25; --lift: #2a2532; --line: #352f3f;
+    --ink: #f4f0f7; --soft: #aaa1b5; --faint: #786f84; --warn: #ffcf9a;
+    --album: #e9b6dd;               /* follows the song's cover */
+    --on-album: #1b1520;
+    --font-app: "Instrument Sans Variable", "Segoe UI Variable Text", system-ui, sans-serif;
+    --font-display: "Bricolage Grotesque Variable", "Segoe UI Variable Display", system-ui, sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font: 14px/1.45 var(--font-app); color: var(--ink); background: var(--ground); overflow: hidden; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; background: none; border: 0; padding: 0; }
+  button:disabled { cursor: default; opacity: .45; }
+  :focus-visible { outline: 2px solid var(--album); outline-offset: 2px; }
+  .hidden { display: none !important; }
+  h2 { margin: 0; font: 650 24px var(--font-display); }
+  h3 { margin: 0; font: 600 14px var(--font-app); }
+  p { margin: 0; }
+
+  .app { display: grid; grid-template-columns: 188px minmax(0, 1fr); height: 100%; }
+  nav { background: var(--side); padding: 16px 10px; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; }
+  nav .brand { font: 700 17px var(--font-display); padding: 0 10px 14px; }
+  nav button { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; padding: 8px 10px; border-radius: 8px; color: var(--soft); }
+  nav button[aria-selected="true"] { background: var(--raised); color: var(--ink); font-weight: 600; }
+  nav button i { width: 6px; height: 6px; border-radius: 50%; background: var(--album); flex: none; }
+  nav .mem { margin-top: auto; padding: 12px 10px 0; color: var(--faint); font-size: 13px; }
+  nav .mem b { font-weight: 600; color: var(--soft); }
+
+  main { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  .top { padding: 16px 26px 12px; background: linear-gradient(#1e1a24, var(--ground)); display: grid; gap: 10px; }
+  .banner { padding: 9px 12px; border-radius: 10px; background: var(--lift); display: flex; align-items: center; gap: 12px; }
+  .banner span { flex: 1; }
+
+  /* The screens, drawn where they sit on the desk. */
+  .screens { display: flex; align-items: flex-end; justify-content: center; gap: 12px; width: 100%; max-width: 500px; margin: 0 auto; }
+  .screen { position: relative; min-width: 0; max-width: 320px;border-radius: 9px; overflow: hidden; border: 2px solid var(--line); background: #000; }
+  .screen[aria-pressed="true"] { border-color: var(--album); }
+  .screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .screen img.words { mix-blend-mode: screen; transform: scale(.9); -webkit-mask-image: radial-gradient(closest-side, #000 80%, transparent 112%); mask-image: radial-gradient(closest-side, #000 80%, transparent 112%); }
+  .screen b, .screen small { position: absolute; bottom: 5px; padding: 0 6px; border-radius: 5px; background: rgba(12, 10, 16, .78); }
+  .screen b { left: 5px; font-size: 12px; font-weight: 600; }
+  .screen small { right: 5px; font-size: 11px; color: var(--soft); }
+  .screen small:empty { display: none; }
+  .under { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  #nowPlaying { color: var(--soft); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .link { color: var(--soft); text-decoration: underline; font-size: 13px; flex: none; }
+  .link[aria-pressed="true"] { color: var(--album); }
+
+  .page { padding: 6px 26px 28px; display: flex; flex-direction: column; gap: 16px; max-width: 880px; }
+  section { display: flex; flex-direction: column; gap: 16px; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+  .note { color: var(--soft); font-size: 13px; }
+  .error { color: var(--warn); }
+
+  .switch { position: relative; width: 38px; height: 22px; border-radius: 11px; background: #5b5266; flex: none; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch[aria-checked="true"] { background: var(--album); }
+  .switch[aria-checked="true"]::after { transform: translateX(16px); }
+
+  .seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 10px; background: #100e14; justify-self: start; align-self: flex-start; }
+  .seg button { padding: 6px 14px; border-radius: 8px; color: var(--soft); white-space: nowrap; }
+  .seg button[aria-pressed="true"] { background: var(--lift); color: var(--ink); font-weight: 600; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips button { padding: 6px 13px; border-radius: 8px; background: var(--raised); color: var(--soft); }
+  .chips button[aria-pressed="true"] { background: var(--album); color: var(--on-album); font-weight: 600; }
+  .chips.shuffling button[aria-pressed="true"] { background: var(--raised); color: var(--soft); font-weight: 400; }
+  .chips.shuffling button.tick { background: var(--album); color: var(--on-album); font-weight: 600; }
+  .chips.shuffling button.tick::before { content: "✓ "; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 14px 12px; }
+  .tile { text-align: left; min-width: 0; }
+  .tile .pic { display: block; position: relative; aspect-ratio: 5 / 3; border-radius: 9px; overflow: hidden; background: #0b0916; box-shadow: 0 0 0 1px var(--line); }
+  .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .tile img:not([src]) { visibility: hidden; }
+  .tile .name { display: block; margin-top: 5px; color: var(--soft); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile[aria-pressed="true"] .pic { box-shadow: 0 0 0 2px var(--album); }
+  .tile[aria-pressed="true"] .name { color: var(--ink); font-weight: 600; }
+  .shuffling .tile[aria-pressed="true"] .pic { box-shadow: 0 0 0 1px var(--line); }
+  .shuffling .tile.tick .pic { box-shadow: 0 0 0 2px var(--album); }
+  .shuffling .tile.tick .pic::after { content: "✓"; position: absolute; right: 6px; top: 6px; width: 18px; height: 18px; border-radius: 50%; background: var(--album); color: var(--on-album); font: 700 12px/18px var(--font-app); text-align: center; }
+
+  .shuffle { display: grid; gap: 8px; }
+  .shuffle .bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 14px; background: var(--raised); border-radius: 10px; }
+  .shuffle small { display: block; color: var(--soft); font-size: 13px; }
+  .shuffle .links { display: flex; justify-content: space-between; gap: 10px; color: var(--soft); font-size: 13px; }
+  .shuffle .links button { text-decoration: underline; margin-left: 12px; color: var(--soft); }
+
+  .opts { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px 16px; align-items: center; border-top: 1px solid var(--line); padding-top: 16px; }
+  .opts > .lab { color: var(--soft); }
+  .opts > .wide { grid-column: 2; }
+  .inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .check { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+  .btn { padding: 6px 14px; border-radius: 8px; background: var(--raised); }
+  .btn.primary { background: var(--album); color: var(--on-album); font-weight: 600; }
+  input[type=range] { width: 100%; accent-color: var(--album); }
+  .ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--faint); }
+  .val { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+  input[type=text], input[type=number] { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; min-width: 0; }
+  details summary { cursor: pointer; color: var(--soft); }
+  .box { display: grid; grid-template-columns: repeat(4, minmax(64px, 1fr)); gap: 8px; margin: 10px 0 8px; }
+  .box label { display: grid; gap: 4px; font-size: 12.5px; color: var(--soft); }
+
+  .swatches { display: flex; align-items: center; gap: 14px; }
+  .swatch { width: 46px; height: 46px; border-radius: 50%; border: 3px solid var(--lift); }
+  .swatch[aria-pressed="true"] { border-color: var(--ink); }
+  .wheel { position: relative; width: 168px; height: 168px; border-radius: 50%; touch-action: none; cursor: crosshair;
+    background: radial-gradient(closest-side, #fff, transparent), conic-gradient(red, #ff0, #0f0, #0ff, #00f, #f0f, red); }
+  .wheel i { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 4px #000; pointer-events: none; }
+  .exact { position: relative; cursor: pointer; }
+  .exact input { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; }
+  .exact:focus-within { outline: 2px solid var(--album); outline-offset: 2px; }
+  .swatches.idle .swatch, .wheel.idle { opacity: .45; }
+
+  .block { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 16px; }
+  .hotkey-list, .preset-list { list-style: none; margin: 0; padding: 0; }
+  .hotkey-list li, .preset-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .hotkey-action { flex: 1 1 150px; }
+  .hotkey-list kbd { font: inherit; padding: 2px 7px; border: 1px solid var(--line); border-radius: 6px; }
+  .hotkey-list .note { flex-basis: 100%; color: var(--warn); }
+  .hotkey-list .note:empty { display: none; }
+  #hotkeyMessage[data-error="true"], #presetMessage[data-error="true"], .preset-confirm { color: var(--warn); }
+  #presetControls { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+  #presetName { flex: 1 1 160px; }
+  .preset-list strong { flex: 1 1 130px; overflow-wrap: anywhere; }
+  #presetMessage, #presetMove { overflow-wrap: anywhere; }
+  #presetMessage:empty { display: none; }
+
+  nav hr { border: 0; border-top: 1px solid var(--line); margin: 8px 10px; width: auto; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .field { display: grid; gap: 6px; min-width: 0; }
+  .field > span { font-weight: 600; font-size: 13px; }
+  .field em { font-style: normal; font-weight: 400; color: var(--soft); }
+  #fbForm, #fbThanks, .stack { display: grid; gap: 14px; justify-items: stretch; }
+  #fbThanks > .btn, #fbSend, .stack .actions .btn { justify-self: start; }
+  input[type=email], textarea, select { background: var(--raised); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; min-width: 0; width: 100%; font: inherit; }
+  #fbForm input[type=text] { width: 100%; }
+  textarea { resize: vertical; min-height: 110px; }
+  select option { background: #1f1b25; }
+  .stars { display: flex; gap: 2px; }
+  .stars button { font-size: 24px; line-height: 1; padding: 2px; color: #4b4458; }
+  .stars button.on { color: #ffd36b; }
+  .tick-row { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .tick-row input { width: 16px; height: 16px; margin: 0; accent-color: var(--album); }
+  .lines { margin: 0; padding: 10px 12px; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; border-radius: 10px; background: #100e14; font-size: 13px; }
+  .lines.off { opacity: .4; text-decoration: line-through; }
+  .lines dt { color: var(--soft); }
+  .lines dd { margin: 0; overflow-wrap: anywhere; }
+
+  .progress { height: 6px; border-radius: 3px; overflow: hidden; background: var(--raised); }
+  .progress span { display: block; height: 100%; background: var(--album); }
+  .notes { display: grid; gap: 6px; font-size: 13px; color: var(--soft); max-height: 220px; overflow: auto; }
+  .notes .h { color: var(--ink); font-weight: 600; margin-top: 4px; }
+  .notes .li { padding-left: 14px; text-indent: -10px; }
+  .notes .li::before { content: "• "; }
+
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav role="tablist" aria-label="Settings" aria-orientation="vertical">
+    <div class="brand">Glowtune Lite</div>
+    <button role="tab" data-page="lyrics" aria-selected="true">Lyrics<i class="hidden"></i></button>
+    <button role="tab" data-page="wallpaper" aria-selected="false">Wallpaper<i class="hidden"></i></button>
+    <button role="tab" data-page="clock" aria-selected="false">Clock<i class="hidden"></i></button>
+    <button role="tab" data-page="glow" aria-selected="false">Glow<i class="hidden"></i></button>
+    <button role="tab" data-page="art" aria-selected="false">Album art card<i class="hidden"></i></button>
+    <button role="tab" data-page="colours" aria-selected="false">My colours<i class="hidden"></i></button>
+    <button role="tab" data-page="general" aria-selected="false">General<i class="hidden"></i></button>
+    <hr>
+    <button role="tab" data-page="feedback" aria-selected="false">Feedback<i class="hidden"></i></button>
+    <button role="tab" data-page="about" aria-selected="false">About<i class="hidden"></i></button>
+    <div class="mem" title="Memory Lite itself uses right now. This Settings window adds its own while it's open.">Using <b id="mem">…</b></div>
+  </nav>
+
+  <main id="main">
+    <div class="top">
+      <div class="banner hidden" id="glowtuneBanner" role="status">
+        <span><b>Paused while Glowtune is open.</b> Glowtune already shows your lyrics and glow. Lite comes back by itself when you close it.</span>
+      </div>
+      <div class="banner hidden" id="pauseBanner" role="status">
+        <span><b>Paused for an hour.</b> Everything comes back by itself.</span>
+        <button class="btn" id="resume">Resume now</button>
+      </div>
+      <div class="screens" id="screens" role="group" aria-label="Screen to change"></div>
+      <div class="under">
+        <p id="nowPlaying"></p>
+        <button class="link" id="everyScreen" aria-pressed="false">Settings for every screen</button>
+      </div>
+    </div>
+
+    <div class="page">
+      <p class="note error hidden" id="saveStatus" role="status"></p>
+      <p class="note hidden" id="everyNote">You're changing what every screen uses unless it has its own choice.</p>
+
+      <section data-panel="lyrics" role="tabpanel">
+        <div class="head"><h2>Lyrics</h2><button class="switch" id="lyricsSwitch" role="switch" aria-label="Lyrics on"></button></div>
+        <div class="seg" id="placeSeg" role="group" aria-label="Where the lyrics show"><button data-v="wall">On the wallpaper</button><button data-v="float">Floating over apps</button></div>
+        <p class="note" id="placeNote">Lyrics switch between the two by themselves. Pick which one to change.</p>
+        <div class="shuffle" data-shuffle="lyrics"></div>
+        <div class="tiles" id="lyricTiles" role="group" aria-label="Lyric style"></div>
+        <div class="opts">
+          <label class="lab" for="size">Text size</label>
+          <div class="inline"><input id="size" type="range" min="70" max="160" step="5" style="flex:1"><output class="val" id="sizeValue" for="size"></output></div>
+          <span class="lab">Where</span>
+          <div class="seg" id="whereSeg" role="group" aria-label="Where on the screen"><button data-v="top">Top</button><button data-v="middle">Middle</button><button data-v="bottom">Bottom</button></div>
+          <span class="lab">Position</span>
+          <div class="inline">
+            <button class="btn" id="moveLyrics" aria-pressed="false">Move lyrics</button>
+            <button class="btn" id="resetLyrics" aria-label="Reset lyrics position">Reset</button>
+            <span class="note hidden" id="customLyrics">Custom position</span>
+          </div>
+          <details class="wide" id="boxDetails">
+            <summary>Type a position in pixels</summary>
+            <form id="boxForm">
+              <div class="box">
+                <label>Left <input type="number" name="left" min="0" max="32767" required></label>
+                <label>Top <input type="number" name="top" min="0" max="32767" required></label>
+                <label>Width <input type="number" name="width" min="1" max="32767" required></label>
+                <label>Height <input type="number" name="height" min="1" max="32767" required></label>
+              </div>
+              <div class="inline"><button class="btn" type="submit">Apply position</button><span class="note">From the top left of the screen, above the taskbar.</span></div>
+            </form>
+          </details>
+          <span class="lab">Timing</span>
+          <div class="inline">
+            <button class="btn" data-nudge="500">0.5 s earlier</button>
+            <span class="val" id="offset">0.0 s</span>
+            <button class="btn" data-nudge="-500">0.5 s later</button>
+            <button class="btn primary" data-nudge="0">Sync</button>
+          </div>
+          <p class="note wide">If this song's words come too soon or too late. Lite remembers it for the song.</p>
+          <span class="lab">Explicit words</span>
+          <div class="check"><span>Hide them with ✱</span><button class="switch" role="switch" aria-label="Hide explicit words" data-key="hideExplicit"></button></div>
+        </div>
+      </section>
+
+      <section data-panel="wallpaper" role="tabpanel" class="hidden">
+        <div class="head"><h2>Wallpaper</h2><button class="switch" id="wallSwitch" role="switch" aria-label="Wallpaper on"></button></div>
+        <p class="note hidden" id="wallMasterNote">The wallpaper is switched off for every screen. Turn it on here to see this look.</p>
+        <div class="shuffle" data-shuffle="wallpaper"></div>
+        <div id="wallLooks">
+          <div class="tiles" id="wallTiles" role="group" aria-label="Moving wallpaper"></div>
+          <div class="block" style="margin-top:16px"><h3>Still pictures</h3><div class="tiles" id="stillTiles" role="group" aria-label="Still picture"></div></div>
+        </div>
+      </section>
+
+      <section data-panel="clock" role="tabpanel" class="hidden">
+        <div class="head"><h2>Clock</h2></div>
+        <div class="shuffle" data-shuffle="clock"></div>
+        <div class="chips" id="clockChips" role="group" aria-label="Clock look"></div>
+        <button class="btn hidden" id="clockBack" style="align-self:flex-start">Put the clock back</button>
+        <p class="note">To put the clock anywhere, drag it on the screen in Move lyrics (Ctrl+Alt+E). Each screen keeps its own place.</p>
+      </section>
+
+      <section data-panel="glow" role="tabpanel" class="hidden">
+        <div class="head"><h2>Glow</h2><button class="switch" role="switch" aria-label="Glow on" data-key="glowOn"></button></div>
+        <p class="note">The glow is the same on every screen.</p>
+        <div class="shuffle" data-shuffle="light"></div>
+        <h3>Shape</h3>
+        <div class="chips" id="shapeChips" role="group" aria-label="Glow shape"></div>
+        <h3>Particles</h3>
+        <div class="chips" data-choice="glowParticles" role="group" aria-label="Particles"></div>
+        <div class="opts">
+          <label class="lab" for="pSize" data-particles>Particle size</label>
+          <div data-particles><input id="pSize" type="range" min="50" max="300" step="10" data-key="particleSize"><div class="ends"><span>Small</span><span>Big</span></div></div>
+          <label class="lab" for="pAmount" data-particles>How many</label>
+          <div data-particles><input id="pAmount" type="range" min="10" max="100" step="5" data-key="particleAmount"><div class="ends"><span>A few</span><span>Lots</span></div></div>
+          <label class="lab" for="glowSize">Size</label>
+          <div><input id="glowSize" type="range" min="20" max="120" step="4" data-key="glowSize"><div class="ends"><span>Thin</span><span>Wide</span></div></div>
+          <label class="lab" for="bright">Brightness</label>
+          <div><input id="bright" type="range" min="0" max="150" step="5" data-key="glowBrightness"><div class="ends"><span>Soft</span><span>Bright</span></div></div>
+          <label class="lab" for="beatRange">Beat</label>
+          <div><input id="beatRange" type="range" min="0" max="100" step="5" data-key="glowBeat"><div class="ends"><span>Calm</span><span>Punchy</span></div></div>
+          <span class="lab">Full-screen games</span>
+          <div class="check"><span>Hide the glow over full-screen games and videos</span><button class="switch" role="switch" aria-label="Hide the glow over full-screen games and videos" data-key="glowHideFullscreen"></button></div>
+        </div>
+      </section>
+
+      <section data-panel="art" role="tabpanel" class="hidden">
+        <div class="head"><h2>Album art card</h2><button class="switch" id="artSwitch" role="switch" aria-label="Album art card on"></button></div>
+        <div class="shuffle" data-shuffle="art"></div>
+        <div class="tiles" id="artTiles" role="group" aria-label="Card look"></div>
+        <div class="opts">
+          <span class="lab">Position</span>
+          <div class="seg" data-choice="cardPlace" role="group" aria-label="Card position, on every screen"></div>
+          <p class="note wide">The position is for every screen. Or drag the card anywhere in Move lyrics (Ctrl+Alt+E); each screen keeps its own place.</p>
+          <span class="lab hidden" id="cardBackLab">Dragged</span>
+          <div class="inline hidden" id="cardBackRow"><button class="btn" id="cardBack">Put the album art back</button></div>
+        </div>
+      </section>
+
+      <section data-panel="colours" role="tabpanel" class="hidden">
+        <div class="head"><h2>My colours</h2></div>
+        <div class="seg" data-choice="colourMode" role="group" aria-label="Which colours"></div>
+        <div class="swatches" id="swatches" role="group" aria-label="My three colours">
+          <button class="swatch" aria-label="First colour"></button><button class="swatch" aria-label="Second colour"></button><button class="swatch" aria-label="Third colour"></button>
+          <label class="btn exact">Exact colour<input type="color" id="exact" aria-label="Exact colour of the picked circle"></label>
+        </div>
+        <div class="wheel" id="wheel" aria-label="Colour wheel"><i></i></div>
+        <p class="note">Used by the glow, lyrics and wallpaper effects, on every screen. Pictures made from the cover keep the cover's own colours.</p>
+      </section>
+
+      <section data-panel="general" id="general" role="tabpanel" class="hidden">
+        <div class="head"><h2>General</h2></div>
+        <div class="opts" style="border-top:0;padding-top:0">
+          <span class="lab">Start with Windows</span>
+          <div class="check"><span>Lite waits in the tray</span><button class="switch" role="switch" aria-label="Start with Windows" data-key="startWithWindows"></button></div>
+          <span class="lab">With Glowtune</span>
+          <p class="note">While the full Glowtune is open, Lite pauses itself, so you never get two glows. It comes back when Glowtune closes.</p>
+        </div>
+
+        <div class="block" id="presetsPanel">
+          <h3>Presets</h3>
+          <p class="note">Save your wallpaper, clock, lyric layout, glow and particles together.</p>
+          <p class="note hidden" id="presetMove">Finish moving the lyrics to manage presets.</p>
+          <fieldset id="presetControls" aria-label="Presets" disabled>
+            <form id="presetForm" class="inline">
+              <input type="text" id="presetName" name="presetName" aria-label="Preset name" placeholder="Preset name" required autocomplete="off">
+              <button class="btn primary" type="submit">Save current</button>
+            </form>
+            <p class="note hidden" id="presetEmpty">Your saved presets will appear here.</p>
+            <ul class="preset-list" id="presetList" aria-label="Saved presets"></ul>
+          </fieldset>
+          <p class="note" id="presetMessage" role="status"></p>
+        </div>
+
+        <div class="block">
+          <div class="check"><h3>Global shortcuts</h3><button class="switch" role="switch" aria-label="Use global shortcuts" data-key="hotkeys"></button></div>
+          <div class="inline hidden" id="hotkeyRecorder">
+            <span role="status" id="hotkeyMessage"></span>
+            <button class="btn" id="cancelHotkey">Cancel</button>
+          </div>
+          <ul class="hotkey-list" id="hotkeyList" aria-label="Keyboard shortcuts"></ul>
+        </div>
+      </section>
+
+      <section data-panel="feedback" role="tabpanel" class="hidden">
+        <div class="head"><h2>Feedback</h2></div>
+        <p class="note">Something broken, an idea, or just what you think. Tell us here; no account needed.</p>
+        <form id="fbForm" novalidate>
+          <div class="field"><span id="fbKindLabel">What's it about?</span><div class="chips" id="fbKinds" role="group" aria-labelledby="fbKindLabel"></div></div>
+          <div class="field" data-review><span id="fbStarsLabel">Your rating</span><div class="stars" id="fbStars" role="group" aria-labelledby="fbStarsLabel"></div></div>
+          <label class="field"><span>Your name <em>(a nickname is fine)</em></span><input type="text" id="fbName" maxlength="60" placeholder="What should we call you?" autocomplete="nickname" spellcheck="false"></label>
+          <label class="field"><span>Part of Glowtune Lite</span><select id="fbArea"></select></label>
+          <label class="field"><span>Title</span><input type="text" id="fbTitle" maxlength="120" placeholder="One line, like “Lyrics don't show with Spotify”"></label>
+          <label class="field"><span>Message</span><textarea id="fbBody" rows="6"></textarea><em class="note hidden" id="fbMore">A little more, please.</em></label>
+          <label class="field"><span>Your email <em>(optional, only if you'd like a reply)</em></span><input type="email" id="fbEmail" placeholder="you@example.com" autocomplete="email" spellcheck="false"></label>
+          <label class="tick-row" data-review><input type="checkbox" id="fbPublish"><span>You can show this review on Glowtune's website, with my name</span></label>
+          <div class="check">
+            <label class="tick-row"><input type="checkbox" id="fbWithInfo" checked><span>Include app info</span></label>
+            <button type="button" class="link" id="fbShowInfo" aria-expanded="false">See what's sent</button>
+          </div>
+          <div class="stack hidden" id="fbInfo">
+            <dl class="lines" id="fbLines"></dl>
+            <p class="note">Only this and what you typed, never your songs or history. The form service that delivers it also adds your internet (IP) address.</p>
+          </div>
+          <div class="inline"><button class="btn primary" type="submit" id="fbSend">Send feedback</button></div>
+        </form>
+        <p class="note" id="fbNote" role="status"></p>
+        <div class="hidden" id="fbThanks" role="status">
+          <h3 id="fbThanksTitle"></h3>
+          <p class="note" id="fbReply"></p>
+          <button class="btn" type="button" id="fbAgain">Send another</button>
+        </div>
+        <div class="block">
+          <h3>Support Glowtune</h3>
+          <p class="note">Glowtune is free and open source. A coffee or a star helps us keep building.</p>
+          <div class="actions">
+            <button class="btn primary" type="button" data-link="kofi">☕ Support us on Ko-fi</button>
+            <button class="btn" type="button" data-link="star">⭐ Star Glowtune on GitHub</button>
+            <button class="btn" type="button" data-link="discord">Ask on Discord</button>
+          </div>
+        </div>
+      </section>
+
+      <section data-panel="about" role="tabpanel" class="hidden">
+        <div class="head"><h2>About</h2></div>
+        <div class="stack">
+          <h3>Glowtune Lite</h3>
+          <p class="note" id="version"></p>
+          <p class="note">Follows whatever you play, lights your screen in its colours, and shows the lyrics. Lyrics from LRCLIB, with NetEase and KuGou when it has none.</p>
+        </div>
+        <div class="block">
+          <div class="check">
+            <div><h3 id="upTitle">Updates</h3><p class="note" id="upText"></p></div>
+            <button class="btn hidden" type="button" id="upButton">Check for updates</button>
+          </div>
+          <div class="progress hidden" id="upBar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+          <div class="notes hidden" id="upNotes"></div>
+          <button class="link hidden" type="button" id="upSkip" style="justify-self:start">Skip this version</button>
+          <div class="check hidden" id="upAuto">
+            <div><span>Check automatically</span><p class="note">When Lite starts and every 6 hours. It only asks GitHub for the newest version.</p></div>
+            <button class="switch" role="switch" aria-label="Check for updates automatically" data-key="updateCheck"></button>
+          </div>
+        </div>
+        <div class="block">
+          <h3>Want more?</h3>
+          <p class="note">The full Glowtune includes themes, music videos, Automix and your music services inside the app.</p>
+          <div class="actions"><button class="btn" type="button" data-link="get">Get the full Glowtune</button></div>
+        </div>
+        <div class="block">
+          <h3>Support Glowtune</h3>
+          <p class="note">Glowtune is free and open source. A coffee or a star helps us keep building.</p>
+          <div class="actions">
+            <button class="btn primary" type="button" data-link="kofi">☕ Support us on Ko-fi</button>
+            <button class="btn" type="button" data-link="star">⭐ Star Glowtune on GitHub</button>
+          </div>
+        </div>
+        <div class="block">
+          <h3>Discord</h3>
+          <p class="note">Talk with other Glowtune users and hear about new versions first.</p>
+          <div class="actions"><button class="btn" type="button" data-link="discord">Join the Discord</button></div>
+        </div>
+        <div class="block">
+          <h3>Found a bug?</h3>
+          <p class="note">Tell us what happened, right from here.</p>
+          <div class="actions"><button class="btn" type="button" id="toFeedback">Send feedback</button></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script src="feedback.js"></script>
+<script src="notes.js"></script>
+<script>
+  const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
+  const call = (cmd, args = {}) => invoke("lite", { cmd, args });
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+  const LYRICS = [["rise", "Rise"], ["still", "Still"], ["karaoke", "Karaoke"], ["stars", "Stars"], ["rain", "Rain"], ["shards", "Shards"], ["code", "Code"], ["melt", "Melt"], ["bold", "Bold"], ["outline", "Outline"], ["sticker", "Sticker"], ["flow", "Flow"], ["depth", "Depth"], ["orbit", "Orbit"], ["tags", "Tags"], ["garden", "Garden"], ["stack", "Stack"], ["lens", "Lens"], ["focus", "Focus"], ["poster", "Poster"], ["messages", "Messages"], ["spark", "Spark"]];
+  const MOTIONS = ["rise", "still", "karaoke"];
+  // The rest only draw on the wallpaper.
+  const WALL_ONLY = new Set(["bold", "outline", "sticker", "flow", "depth", "orbit", "tags", "garden", "stack", "lens", "focus", "poster", "messages", "spark"]);
+  const WALLS = [["silk", "Silk"], ["water", "Water"], ["frost", "Frost"], ["mosaic", "Mosaic"], ["halftone", "Halftone"], ["dots", "Dots"], ["living", "Living cover"], ["aurora", "Aurora"], ["ascii", "ASCII cover"], ["caustics", "Caustics"]];
+  const STILLS = [["art", "Album art"], ["cover", "Cover"]];
+  const CARDS = [["tilt", "Tilt"], ["print", "Print"], ["vinyl", "Vinyl"], ["glow", "Glow"], ["cassette", "Cassette"], ["cd", "CD"], ["polaroid", "Polaroid"], ["stack", "Stack"]];
+  const CLOCKS = [["none", "Off"], ["outline", "Outline"], ["solid", "Solid"], ["minimal", "Minimal"], ["flip", "Flip"], ["dial", "Dial"], ["ring", "Ring"]];
+  const SHAPES = [["ambient", "Ambient"], ["still", "Still"], ["pulse", "Pulse"], ["orbit", "Orbit"], ["distortion", "Distortion"], ["lava", "Lava lamp"], ["comet", "Comet"], ["aurora", "Aurora"], ["bars", "Bars"], ["neon", "Neon"], ["tide", "Tide"], ["infinity", "Infinity"], ["flames", "Flames"]];
+  // Shared by every screen, one choice each.
+  const CHOICES = {
+    glowParticles: [["none", "None"], ["dots", "Dots"], ["stars", "Stars"], ["dust", "Dust"], ["embers", "Embers"], ["snow", "Snow"], ["fireflies", "Fireflies"], ["bubbles", "Bubbles"], ["rain", "Rain"], ["petals", "Petals"]],
+    cardPlace: [["left", "Left"], ["right", "Right"], ["bottom-left", "Bottom left"], ["bottom-right", "Bottom right"]],
+    colourMode: [["album", "From the cover"], ["mine", "My colours"]],
+  };
+  const LYRIC_LAYOUT_KEYS = new Set(["lyricsStyle", "lyricsMotion", "lyricsWhere", "lyricsSize"]);
+  const OFF = { on: false, picks: [] };
+
+  let s = null;
+  let writes = Promise.resolve();
+  let revision = 0;
+  let lyricsMoving = false;
+  let lyricsMovePending = false;
+  let lyricsPlacePending = false;
+  let presetBusy = false;
+  let page = "lyrics";
+  // The pages with choices that screens share unless they have their own.
+  const EVERY_PAGES = new Set(["wallpaper", "clock", "art"]);
+
+  // ── Screens ─────────────────────────────────────────────────────────────
+  let displays = [];
+  // A display id; "" for what every screen uses; null until the screens are known.
+  let picked = null;
+
+  const mainId = () => displays.find(display => display.primary)?.id;
+  /** The picked screen when it isn't the main one; null means the main one. */
+  const otherScreen = () => displays.find(display => display.id === picked && !display.primary)?.id ?? null;
+  const everyScreen = () => picked === "";
+  /** The screen whose look the pictures and pages show. */
+  const editedId = () => picked || mainId();
+  const own = id => (id && s.displayOverrides[id]) || {};
+
+  /** The shared settings as the wallpaper layout sees them. */
+  function wallLayout() {
+    if (s.lyricsPlace === "wall") return s;
+    const other = s.otherLyricsLayout;
+    return { ...s, lyricsStyle: other.style, lyricsMotion: other.motion, lyricsWhere: other.anchor, lyricsSize: other.size, lyricsBox: other.placement };
+  }
+  /** What one screen's wallpaper shows now. */
+  const screenLook = id => ({ ...wallLayout(), ...own(id) });
+  /** Wallpaper, clock and card choices as they are shown. */
+  const looks = () => everyScreen() ? wallLayout() : screenLook(editedId());
+  const floating = () => !otherScreen() && s.lyricsPlace !== "wall";
+  /** The lyric settings being edited. */
+  function lyricLook() {
+    if (otherScreen()) return screenLook(picked);
+    return s.lyricsPlace === "wall" ? { ...s, ...own(mainId()) } : s;
+  }
+  const wallShown = display => s.wallOn && (own(display.id).wallOn ?? display.primary);
+  const lyricsShown = display => s.lyricsOn && own(display.id).lyricsOn !== false;
+
+  // ── Saving ──────────────────────────────────────────────────────────────
+  function writeSettings(cmd, args, optimistic) {
+    const version = ++revision;
+    const status = $("#saveStatus");
+    if (optimistic) {
+      Object.assign(s, optimistic);
+      render();
+    }
+    writes = writes.then(async () => {
+      const settings = await call(cmd, args);
+      if (typeof settings === "string") throw new Error(settings);
+      status.classList.add("hidden");
+      if (revision === version) {
+        s = settings;
+        render();
+      }
+    }).catch(error => {
+      status.textContent = error.message || String(error);
+      status.classList.remove("hidden");
+      render();
+    });
+    return writes;
+  }
+
+  /** A change to the shared settings (and the main screen's lyric layout). */
+  function save(patch) {
+    if (Object.keys(patch).some(key => LYRIC_LAYOUT_KEYS.has(key))) {
+      return writeSettings("lyrics_layout_patch", { patch });
+    }
+    return writeSettings("patch_settings", { patch }, "lyricsWhere" in patch ? { ...patch, lyricsBox: null } : patch);
+  }
+
+  /** A change to one screen. Choosing a look for another screen turns its wallpaper on. */
+  function saveScreen(id, patch) {
+    const main = id === mainId();
+    // Putting something back (all nulls) is not choosing a look.
+    const turnOn = !main && s.wallOn && !own(id).wallOn && !("wallOn" in patch) && Object.values(patch).some(v => v !== null);
+    return writeSettings("display_patch", { id, patch: turnOn ? { ...patch, wallOn: true } : patch });
+  }
+
+  /** Background, clock and card. */
+  const saveLook = patch => everyScreen() ? save(patch) : saveScreen(editedId(), patch);
+  const saveLyrics = patch => otherScreen() ? saveScreen(picked, patch) : save(patch);
+
+  // ── Shuffle ── each section can pick a random look from the ticked ones on
+  // every new song. Each screen has its own; the glow is one for all of them.
+  const SHUFFLES = {
+    lyrics: { what: "style", list: () => LYRICS, boxes: ["#lyricTiles"] },
+    wallpaper: { what: "wallpaper", list: () => [...STILLS, ...WALLS], boxes: ["#wallTiles", "#stillTiles"] },
+    clock: { what: "clock", list: () => CLOCKS.filter(c => c[0] !== "none"), boxes: ["#clockChips"] },
+    light: { what: "glow shape", list: () => SHAPES, boxes: ["#shapeChips"] },
+    art: { what: "card", list: () => CARDS, boxes: ["#artTiles"] },
+  };
+  const shuffleScreen = key => key === "light" ? null : otherScreen();
+  function section(key) {
+    const id = shuffleScreen(key);
+    return id ? s.screenShuffle[id]?.[key] || OFF : s.shuffle[key];
+  }
+  /** Floating lyrics don't shuffle, and only a screen has looks to shuffle. */
+  const noShuffle = key => (key === "lyrics" && floating()) || (key !== "light" && everyScreen());
+  const shuffling = key => section(key).on && !noShuffle(key);
+
+  function setShuffle(key, change) {
+    const id = shuffleScreen(key);
+    const next = { [key]: { ...section(key), ...change } };
+    if (!id) return save({ shuffle: { ...s.shuffle, ...next } });
+    save({ screenShuffle: { ...s.screenShuffle, [id]: { ...s.screenShuffle[id], ...next } } });
+    // Or nothing would be seen to shuffle there.
+    if (change.on && s.wallOn && !own(id).wallOn) saveScreen(id, { wallOn: true });
+  }
+
+  function currentLook(key) {
+    if (key === "light") return s.glowShape;
+    if (key === "lyrics") {
+      const look = lyricLook();
+      return look.lyricsStyle === "simple" ? look.lyricsMotion : look.lyricsStyle;
+    }
+    const look = otherScreen() ? screenLook(picked) : screenLook(mainId());
+    return key === "wallpaper" ? look.wallBackground : key === "art" ? look.artCard : look.wallClock;
+  }
+
+  /** A look was clicked: tick it while Shuffle is on, or else use it. */
+  function choose(key, value, use) {
+    if (!s) return;
+    if (shuffling(key) && value !== "none") {
+      const { picks } = section(key);
+      setShuffle(key, { picks: picks.includes(value) ? picks.filter(v => v !== value) : [...picks, value] });
+    } else use(value);
+  }
+
+  function buildShuffles() {
+    $$("[data-shuffle]").forEach(row => {
+      const key = row.dataset.shuffle;
+      const { what, list } = SHUFFLES[key];
+      row.innerHTML = `<div class="bar"><div><h3>Shuffle</h3><small></small></div><button class="switch" role="switch" aria-label="Shuffle the ${what}"></button></div>
+        <div class="links"><span></span><span><button type="button" data-all>All</button><button type="button" data-none>None</button></span></div>`;
+      $(".switch", row).addEventListener("click", () => {
+        if (!s) return;
+        const { on, picks } = section(key);
+        // Switching on starts with the look you have now ticked.
+        const look = currentLook(key);
+        const current = list().some(c => c[0] === look) ? [look] : [];
+        setShuffle(key, { on: !on, picks: !on && !picks.length ? current : picks });
+      });
+      $("[data-all]", row).addEventListener("click", () => s && setShuffle(key, { picks: list().map(c => c[0]) }));
+      $("[data-none]", row).addEventListener("click", () => s && setShuffle(key, { picks: [] }));
+    });
+  }
+
+  function renderShuffles() {
+    $$("[data-shuffle]").forEach(row => {
+      const key = row.dataset.shuffle;
+      const { what, boxes } = SHUFFLES[key];
+      const { picks } = section(key);
+      const on = shuffling(key);
+      $(".bar", row).classList.toggle("hidden", noShuffle(key));
+      $(".links", row).classList.toggle("hidden", !on);
+      $(".switch", row).setAttribute("aria-checked", on);
+      $("small", row).textContent = on ? `A new ${what} each song, from the ${picks.length} ticked` : `Change the ${what} on every new song`;
+      $(".links span", row).textContent = picks.length < 2 ? "Tick at least two, or nothing changes" : "Click a look to tick or untick it";
+      for (const box of boxes) {
+        $(box).classList.toggle("shuffling", on);
+        $$(`${box} button`).forEach(button => button.classList.toggle("tick", on && picks.includes(button.dataset.v)));
+      }
+    });
+  }
+
+  // ── Building, once ──────────────────────────────────────────────────────
+  function chip(value, text, click) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = text;
+    button.dataset.v = value;
+    button.addEventListener("click", () => s && click(value));
+    return button;
+  }
+
+  function tile(value, text, picture, src, click) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "tile";
+    button.dataset.v = value;
+    button.innerHTML = `<span class="pic"><img alt=""></span><span class="name"></span>`;
+    const image = $("img", button);
+    if (picture) image.dataset.picture = picture;
+    if (src) image.src = src;
+    $(".name", button).textContent = text;
+    button.addEventListener("click", () => s && click(value));
+    return button;
+  }
+
+  for (const [value, text] of LYRICS) {
+    $("#lyricTiles").append(tile(value, text, null, `thumbs/l-${value}.png`, () => choose("lyrics", value, v =>
+      saveLyrics(MOTIONS.includes(v) ? { lyricsStyle: "simple", lyricsMotion: v } : { lyricsStyle: v }))));
+  }
+  for (const [box, list] of [["#wallTiles", WALLS], ["#stillTiles", STILLS]]) {
+    for (const [value, text] of list) {
+      $(box).append(tile(value, text, `w:${value}`, null, () => choose("wallpaper", value, v => saveLook({ wallBackground: v }))));
+    }
+  }
+  for (const [value, text] of CARDS) {
+    $("#artTiles").append(tile(value, text, `c:${value}`, null, () => choose("art", value, v => saveLook({ artCard: v }))));
+  }
+  for (const [value, text] of CLOCKS) {
+    $("#clockChips").append(chip(value, text, () => choose("clock", value, v => saveLook({ wallClock: v }))));
+  }
+  for (const [value, text] of SHAPES) {
+    $("#shapeChips").append(chip(value, text, () => choose("light", value, v => save({ glowShape: v }))));
+  }
+  for (const [key, list] of Object.entries(CHOICES)) {
+    for (const [value, text] of list) {
+      $(`[data-choice="${key}"]`).append(chip(value, text, v => {
+        save({ [key]: v });
+        // A dragged card would stay where it is, whatever is picked here.
+        if (key === "cardPlace" && !everyScreen() && own(editedId()).cardAt) saveScreen(editedId(), { cardAt: null });
+      }));
+    }
+  }
+  buildShuffles();
+
+  // ── Switches, sliders, buttons ──────────────────────────────────────────
+  $$("button.switch[data-key]").forEach(sw => sw.addEventListener("click", () => s && save({ [sw.dataset.key]: !s[sw.dataset.key] })));
+
+  $("#lyricsSwitch").addEventListener("click", () => s && writeSettings("screen_switch", { id: otherScreen(), what: "lyrics" }));
+  $("#wallSwitch").addEventListener("click", () => {
+    if (!s) return;
+    // For every screen it is the one main switch.
+    if (everyScreen()) save({ wallOn: !s.wallOn });
+    else writeSettings("screen_switch", { id: otherScreen(), what: "wallpaper" });
+  });
+
+  let lastCard = "vinyl";
+  $("#artSwitch").addEventListener("click", () => s && saveLook({ artCard: looks().artCard === "none" ? lastCard : "none" }));
+
+  $$("#placeSeg button").forEach(button => button.addEventListener("click", async () => {
+    if (!s || lyricsMoving || lyricsMovePending || lyricsPlacePending) return;
+    flushSliders();
+    lyricsPlacePending = true;
+    render();
+    await writeSettings("patch_settings", { patch: { lyricsPlace: button.dataset.v } });
+    lyricsPlacePending = false;
+    render();
+  }));
+  $$("#whereSeg button").forEach(button => button.addEventListener("click", () => s && saveLyrics({ lyricsWhere: button.dataset.v })));
+
+  // Remember slider values until the debounce expires, or flush them before taking a preset snapshot.
+  const pendingSliders = new Map();
+  function slider(input, write) {
+    input.addEventListener("input", () => {
+      clearTimeout(pendingSliders.get(input)?.timer);
+      const value = Number(input.value);
+      // Where it goes is settled now: the picked screen may change meanwhile.
+      const send = write();
+      const timer = setTimeout(() => {
+        pendingSliders.delete(input);
+        send(value);
+      }, 120);
+      pendingSliders.set(input, { timer, value, send });
+    });
+  }
+  function flushSliders() {
+    for (const { timer, value, send } of pendingSliders.values()) {
+      clearTimeout(timer);
+      send(value);
+    }
+    pendingSliders.clear();
+  }
+  $$("input[type=range][data-key]").forEach(input => slider(input, () => value => save({ [input.dataset.key]: value })));
+  slider($("#size"), () => {
+    const id = otherScreen();
+    return value => id ? saveScreen(id, { lyricsSize: value }) : save({ lyricsSize: value });
+  });
+  $("#size").addEventListener("input", () => { $("#sizeValue").textContent = $("#size").value + "%"; });
+
+  $("#boxForm").addEventListener("submit", event => {
+    event.preventDefault();
+    saveScreen(editedId(), { lyricsBox: [...event.currentTarget.querySelectorAll("input")].map(input => input.valueAsNumber) });
+  });
+  $("#resetLyrics").addEventListener("click", () => {
+    if (otherScreen()) saveScreen(picked, { lyricsBox: null });
+    else if (s.lyricsPlace === "wall") writeSettings("lyrics_layout_patch", { patch: { lyricsBox: null } });
+    else writeSettings("lyrics_reset_position", {}, { lyricsBox: null });
+  });
+  $("#clockBack").addEventListener("click", () => saveScreen(editedId(), { clockAt: null }));
+  $("#cardBack").addEventListener("click", () => saveScreen(editedId(), { cardAt: null }));
+
+  // ── My colours ──────────────────────────────────────────────────────────
+  let swatch = 0;
+  let dragged = null;
+  const hex = values => "#" + values.map(v => Math.round(v).toString(16).padStart(2, "0")).join("");
+  /** The colour at a hue (turns from the top, clockwise) and strength 0..1. */
+  function wheelColour(hue, strength) {
+    const channel = n => {
+      const k = (n + hue * 6) % 6;
+      return 255 * (1 - strength * Math.max(0, Math.min(k, 4 - k, 1)));
+    };
+    return hex([channel(5), channel(3), channel(1)]);
+  }
+  function wheelSpot(colour) {
+    const [r, g, b] = [1, 3, 5].map(at => parseInt(colour.slice(at, at + 2), 16) / 255);
+    const max = Math.max(r, g, b), spread = max - Math.min(r, g, b);
+    const sixth = !spread ? 0 : max === r ? (g - b) / spread : max === g ? 2 + (b - r) / spread : 4 + (r - g) / spread;
+    const angle = sixth / 6 * 2 * Math.PI;
+    const radius = 50 * (max ? spread / max : 0);
+    return [50 + radius * Math.sin(angle), 50 - radius * Math.cos(angle)];
+  }
+  function saveColour(colour) {
+    save({ colourMode: "mine", myColours: s.myColours.map((old, n) => n === swatch ? colour : old) });
+  }
+  function drag(event) {
+    const box = $("#wheel").getBoundingClientRect();
+    const x = event.clientX - box.left - box.width / 2, y = event.clientY - box.top - box.height / 2;
+    const hue = (Math.atan2(x, -y) / (2 * Math.PI) + 1) % 1;
+    dragged = wheelColour(hue, Math.min(1, Math.hypot(x, y) / (box.width / 2)));
+    renderColours();
+  }
+  $("#wheel").addEventListener("pointerdown", event => {
+    if (!s) return;
+    $("#wheel").setPointerCapture(event.pointerId);
+    drag(event);
+  });
+  $("#wheel").addEventListener("pointermove", event => { if (dragged) drag(event); });
+  $("#wheel").addEventListener("pointerup", () => {
+    if (!dragged) return;
+    saveColour(dragged);
+    s.myColours[swatch] = dragged;
+    dragged = null;
+  });
+  $("#wheel").addEventListener("pointercancel", () => { dragged = null; renderColours(); });
+  $$("#swatches .swatch").forEach((button, n) => button.addEventListener("click", () => {
+    if (!s) return;
+    swatch = n;
+    if (s.colourMode !== "mine") save({ colourMode: "mine" });
+    renderColours();
+  }));
+  $("#exact").addEventListener("change", () => s && saveColour($("#exact").value));
+
+  function renderColours() {
+    const idle = s.colourMode !== "mine" && !dragged;
+    $("#swatches").classList.toggle("idle", idle);
+    $("#wheel").classList.toggle("idle", idle);
+    $$("#swatches .swatch").forEach((button, n) => {
+      button.style.background = n === swatch && dragged ? dragged : s.myColours[n];
+      button.setAttribute("aria-pressed", n === swatch);
+    });
+    const colour = dragged || s.myColours[swatch];
+    if (document.activeElement !== $("#exact")) $("#exact").value = colour;
+    const [left, top] = wheelSpot(colour);
+    $("#wheel i").style.left = left + "%";
+    $("#wheel i").style.top = top + "%";
+  }
+
+  // ── Screens and pictures ────────────────────────────────────────────────
+  function setDisplays(profiles) {
+    if (!Array.isArray(profiles)) return;
+    const changed = JSON.stringify(profiles) !== JSON.stringify(displays);
+    displays = profiles;
+    if (picked === null || (picked && !profiles.some(display => display.id === picked))) picked = mainId() ?? null;
+    if (changed) buildScreens();
+    render();
+  }
+  const refreshDisplays = () => call("display_list").then(setDisplays).catch(console.warn);
+
+  const screenName = display => display.primary ? "Main" : `Screen ${displays.indexOf(display) + 1}`;
+
+  function buildScreens() {
+    const sorted = [...displays].sort((a, b) => a.area[0] - b.area[0]);
+    $("#screens").replaceChildren(...sorted.map(display => {
+      const [, , width, height] = display.area;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "screen";
+      button.dataset.id = display.id;
+      button.title = display.name;
+      button.style.flex = `${width} 1 0`;
+      button.style.aspectRatio = `${width} / ${height}`;
+      button.innerHTML = `<img class="bg" alt=""><img class="words" alt=""><b></b><small></small>`;
+      button.addEventListener("click", () => {
+        flushSliders();
+        picked = display.id;
+        $("#boxDetails").open = false;
+        $("#saveStatus").classList.add("hidden");
+        render();
+      });
+      return button;
+    }));
+  }
+  $("#everyScreen").addEventListener("click", () => {
+    flushSliders();
+    picked = everyScreen() ? mainId() ?? null : "";
+    render();
+  });
+
+  function renderScreens() {
+    $$("#screens .screen").forEach(button => {
+      const display = displays.find(item => item.id === button.dataset.id);
+      const look = screenLook(display.id);
+      const words = display.primary && s.lyricsPlace !== "wall" ? s : look;
+      const shown = wallShown(display);
+      const bg = $(".bg", button);
+      const picture = pictures[`w:${look.wallBackground}`];
+      bg.classList.toggle("hidden", !shown || !picture);
+      if (picture && bg.src !== picture) bg.src = picture;
+      const text = $(".words", button);
+      const style = words.lyricsStyle === "simple" ? words.lyricsMotion : words.lyricsStyle;
+      text.classList.toggle("hidden", !lyricsShown(display));
+      if (text.getAttribute("src") !== `thumbs/l-${style}.png`) text.src = `thumbs/l-${style}.png`;
+      $("b", button).textContent = screenName(display);
+      $("small", button).textContent = shown ? "" : "Wallpaper off";
+      button.setAttribute("aria-pressed", display.id === picked);
+    });
+  }
+
+  const pictures = {};
+  let drawnFor = "";
+  /** The wallpaper and card pictures, drawn here with the playing cover. */
+  function drawPictures(art, colours) {
+    const key = JSON.stringify([art, colours]);
+    if (key === drawnFor) return;
+    drawnFor = key;
+    const channel = new window.__TAURI__.core.Channel();
+    channel.onmessage = picture => {
+      pictures[picture.key] = picture.url;
+      $$(`img[data-picture="${picture.key}"]`).forEach(image => image.src = picture.url);
+      if (s && picture.key.startsWith("w:")) renderScreens();
+    };
+    invoke("pictures", { colours, channel }).catch(error => {
+      console.warn(error);
+      drawnFor = "";
+    });
+  }
+
+  // ── Showing it ──────────────────────────────────────────────────────────
+  function render() {
+    if (!s) return;
+    const look = looks();
+    const words = lyricLook();
+    const other = otherScreen();
+    const display = displays.find(item => item.id === editedId());
+    const places = own(editedId());
+    const busy = lyricsMoving || lyricsMovePending || lyricsPlacePending;
+    renderPresetControls();
+    renderScreens();
+    renderShuffles();
+    renderColours();
+
+    $("#everyScreen").setAttribute("aria-pressed", everyScreen());
+    $("#everyScreen").classList.toggle("hidden", !EVERY_PAGES.has(page));
+    $("#everyNote").classList.toggle("hidden", !everyScreen());
+
+    // Lyrics
+    $("#lyricsSwitch").setAttribute("aria-checked", display ? lyricsShown(display) : s.lyricsOn);
+    $("#placeSeg").classList.toggle("hidden", !!other);
+    $("#placeNote").textContent = other ? "This screen has wallpaper lyrics only."
+      : "Lyrics switch between the two by themselves. Pick which one to change. The switch above is for every screen." + (floating() ? " Shuffle works with lyrics on the wallpaper." : "");
+    $$("#placeSeg button").forEach(button => {
+      button.setAttribute("aria-pressed", button.dataset.v === s.lyricsPlace);
+      button.disabled = busy;
+    });
+    const style = words.lyricsStyle === "simple" ? words.lyricsMotion : words.lyricsStyle;
+    $$("#lyricTiles .tile").forEach(button => {
+      button.classList.toggle("hidden", floating() && WALL_ONLY.has(button.dataset.v));
+      button.setAttribute("aria-pressed", button.dataset.v === style);
+      button.disabled = lyricsPlacePending;
+    });
+    if (document.activeElement !== $("#size")) $("#size").value = words.lyricsSize;
+    $("#size").disabled = lyricsPlacePending;
+    $("#sizeValue").textContent = $("#size").value + "%";
+    // Another screen's box is its own; the shared one is the main screen's.
+    const box = other ? own(other).lyricsBox : words.lyricsBox;
+    $$("#whereSeg button").forEach(button => {
+      button.setAttribute("aria-pressed", !box && button.dataset.v === words.lyricsWhere);
+      button.disabled = lyricsMoving || lyricsMovePending || lyricsPlacePending;
+    });
+    $("#customLyrics").classList.toggle("hidden", !box);
+    $("#resetLyrics").disabled = !box || busy;
+    $("#boxDetails").classList.toggle("hidden", floating() || !display);
+    const typed = own(editedId()).lyricsBox;
+    const boxKey = JSON.stringify([editedId(), typed]);
+    const form = $("#boxForm");
+    if (form.dataset.box !== boxKey) {
+      form.dataset.box = boxKey;
+      $$("input", form).forEach((input, n) => input.value = (typed || [0, 0, 400, 120])[n]);
+    }
+
+    // Wallpaper, clock, card
+    const wallOn = everyScreen() ? s.wallOn : display ? wallShown(display) : s.wallOn;
+    $("#wallSwitch").setAttribute("aria-checked", wallOn);
+    $("#wallMasterNote").classList.toggle("hidden", s.wallOn);
+    $$("#wallTiles .tile, #stillTiles .tile").forEach(button => button.setAttribute("aria-pressed", button.dataset.v === look.wallBackground));
+    $$("#clockChips button").forEach(button => button.setAttribute("aria-pressed", button.dataset.v === look.wallClock));
+    $$("#artTiles .tile").forEach(button => button.setAttribute("aria-pressed", button.dataset.v === look.artCard));
+    if (look.artCard !== "none") lastCard = look.artCard;
+    $("#artSwitch").setAttribute("aria-checked", look.artCard !== "none");
+    $("#clockBack").classList.toggle("hidden", everyScreen() || !places.clockAt);
+    const cardDragged = !everyScreen() && !!places.cardAt;
+    $("#cardBackRow").classList.toggle("hidden", !cardDragged);
+    $("#cardBackLab").classList.toggle("hidden", !cardDragged);
+
+    // Shared
+    for (const key of Object.keys(CHOICES)) {
+      $$(`[data-choice="${key}"] button`).forEach(button => {
+        // None of the four while the card has been dragged somewhere else.
+        button.setAttribute("aria-pressed", button.dataset.v === s[key] && !(key === "cardPlace" && cardDragged));
+      });
+    }
+    $$("button.switch[data-key]").forEach(sw => sw.setAttribute("aria-checked", !!s[sw.dataset.key]));
+    $$("input[type=range][data-key]").forEach(input => { if (document.activeElement !== input) input.value = s[input.dataset.key]; });
+    $$("[data-particles]").forEach(item => item.classList.toggle("hidden", s.glowParticles === "none"));
+
+    // A dot by each section that shuffles.
+    const dots = { lyrics: "lyrics", wallpaper: "wallpaper", clock: "clock", glow: "light", art: "art" };
+    $$("nav [data-page]").forEach(button => {
+      const key = dots[button.dataset.page];
+      $("i", button).classList.toggle("hidden", !key || !shuffling(key));
+    });
+  }
+
+  // ── Pages ───────────────────────────────────────────────────────────────
+  const tabs = $$("nav [data-page]");
+  function openPage(name) {
+    if (name !== "general") stopRecording();
+    page = name;
+    if (everyScreen() && !EVERY_PAGES.has(name)) picked = mainId() ?? null;
+    tabs.forEach(tab => {
+      tab.setAttribute("aria-selected", tab.dataset.page === name);
+      tab.tabIndex = tab.dataset.page === name ? 0 : -1;
+    });
+    $$("[data-panel]").forEach(panel => panel.classList.toggle("hidden", panel.dataset.panel !== name));
+    $("#main").scrollTop = 0;
+    // Nothing to do with a screen there.
+    const talking = name === "feedback" || name === "about";
+    $("#screens").classList.toggle("hidden", talking);
+    $(".under").classList.toggle("hidden", talking);
+    if (name === "feedback") call("feedback_info").then(feedbackInfo).catch(console.warn);
+    refreshDisplays();
+    if (name === "about") refreshUpdate();
+    if (name === "general") {
+      refreshHotkeys();
+      renderPresetControls();
+      runPreset("preset_list").then(names => { if (names) renderPresets(names); });
+    }
+    render();
+  }
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => openPage(tab.dataset.page));
+    tab.addEventListener("keydown", event => {
+      const target = {
+        ArrowUp: tabs[(index + tabs.length - 1) % tabs.length],
+        ArrowDown: tabs[(index + 1) % tabs.length],
+        Home: tabs[0],
+        End: tabs.at(-1),
+      }[event.key];
+      if (!target) return;
+      event.preventDefault();
+      target.focus();
+      openPage(target.dataset.page);
+    });
+    tab.tabIndex = index ? -1 : 0;
+  });
+  window.addEventListener("focus", refreshDisplays);
+
+  $("#moveLyrics").addEventListener("click", async () => {
+    if (lyricsMovePending || lyricsPlacePending) return;
+    flushSliders();
+    lyricsMovePending = true;
+    render();
+    ++revision;
+    writes = writes.then(async () => {
+      try {
+        // Opens on the screen picked here.
+        const moving = await call("lyrics_move", { screen: otherScreen() });
+        if (typeof moving === "boolean") displayLyricsMove(moving);
+      } catch (error) {
+        console.warn(error);
+      } finally {
+        lyricsMovePending = false;
+        render();
+      }
+    });
+  });
+
+  function displayLyricsMove(on) {
+    if (lyricsMoving !== !!on) {
+      lyricsMoving = !!on;
+      render();
+    }
+    renderPresetControls();
+    $("#moveLyrics").setAttribute("aria-pressed", lyricsMoving);
+    $("#moveLyrics").textContent = on ? "Finish moving" : "Move lyrics";
+  }
+
+  // ── Presets ─────────────────────────────────────────────────────────────
+  function renderPresetControls() {
+    const moving = lyricsMoving || lyricsMovePending;
+    $("#presetControls").disabled = !s || presetBusy || moving || lyricsPlacePending;
+    $("#presetMove").classList.toggle("hidden", !moving);
+  }
+
+  async function runPreset(cmd, args = {}, success = "") {
+    if (presetBusy || (cmd !== "preset_list" && (lyricsMoving || lyricsMovePending))) return;
+    if (cmd === "preset_save" || cmd === "preset_apply") flushSliders();
+
+    const message = $("#presetMessage");
+    message.dataset.error = "false";
+    message.textContent = cmd === "preset_list" ? "Loading presets…" : "";
+    presetBusy = true;
+    renderPresetControls();
+
+    let result;
+    const version = cmd === "preset_apply" ? ++revision : revision;
+    writes = writes.then(async () => {
+      try {
+        result = await call(cmd, args);
+        if (typeof result === "string") throw new Error(result);
+        if (cmd === "preset_apply" && revision === version) {
+          s = result;
+          render();
+        }
+        message.textContent = success;
+      } catch (error) {
+        result = undefined;
+        message.dataset.error = "true";
+        message.textContent = error?.message || String(error);
+      } finally {
+        presetBusy = false;
+        renderPresetControls();
+      }
+    });
+    await writes;
+    return result;
+  }
+
+  const presetNameInput = $("#presetName");
+  function restorePresetFocus(target, previous) {
+    if (!$("#general").classList.contains("hidden") &&
+        (document.activeElement === document.body || document.activeElement === previous)) {
+      target.focus();
+    }
+  }
+
+  function presetButton(label, name, click, primary = false) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = primary ? "btn primary" : "btn";
+    button.textContent = label;
+    button.setAttribute("aria-label", `${label} preset ${name}`);
+    button.addEventListener("click", click);
+    return button;
+  }
+
+  function renderPresets(names, focusName, previous) {
+    $("#presetEmpty").classList.toggle("hidden", names.length > 0);
+    let focusTarget = presetNameInput;
+    $("#presetList").replaceChildren(...names.map(name => {
+      const row = document.createElement("li");
+      const title = document.createElement("strong");
+      title.textContent = name;
+
+      const actions = document.createElement("div");
+      actions.className = "inline";
+      const confirmation = document.createElement("div");
+      confirmation.className = "inline preset-confirm hidden";
+      const prompt = document.createElement("span");
+      let confirmAction;
+      let invoker;
+      const openConfirmation = (button, action, question) => {
+        invoker = button;
+        confirmAction = action;
+        prompt.textContent = question;
+        confirm.textContent = button.textContent;
+        confirm.setAttribute("aria-label", `Confirm ${button.textContent.toLowerCase()} preset ${name}`);
+        actions.classList.add("hidden");
+        confirmation.classList.remove("hidden");
+        cancel.focus();
+      };
+
+      const closeConfirmation = () => {
+        confirmation.classList.add("hidden");
+        actions.classList.remove("hidden");
+        invoker.focus();
+      };
+      const cancel = presetButton("Cancel", name, closeConfirmation);
+      const confirm = presetButton("Confirm", name, () => confirmAction());
+      confirmation.append(prompt, cancel, confirm);
+      confirmation.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeConfirmation();
+        }
+      });
+
+      const remove = presetButton("Delete", name, () => openConfirmation(remove, async () => {
+        const updated = await runPreset("preset_delete", { name }, `Deleted “${name}”.`);
+        if (updated) renderPresets(updated);
+        restorePresetFocus(updated ? presetNameInput : confirm, confirm);
+      }, "Delete this preset?"));
+      const update = presetButton("Update", name, () => openConfirmation(update, async () => {
+        const updated = await runPreset("preset_save", { name, overwrite: true }, `Updated “${name}” with the current look.`);
+        if (updated) {
+          renderPresets(updated, name, confirm);
+        } else {
+          restorePresetFocus(confirm, confirm);
+        }
+      }, "Replace this preset with your current look?"));
+      if (name === focusName) focusTarget = update;
+      const apply = presetButton("Apply", name, async () => {
+        await runPreset("preset_apply", { name }, `Applied “${name}”.`);
+        restorePresetFocus(apply, apply);
+      }, true);
+      actions.append(remove, update, apply);
+      row.append(title, actions, confirmation);
+      return row;
+    }));
+    if (previous) restorePresetFocus(focusTarget, previous);
+  }
+
+  $("#presetForm").addEventListener("submit", async event => {
+    event.preventDefault();
+    const name = presetNameInput.value.trim();
+    if (!name) {
+      const message = $("#presetMessage");
+      message.dataset.error = "true";
+      message.textContent = "Enter a preset name.";
+      presetNameInput.focus();
+      return;
+    }
+    const previous = document.activeElement;
+    const names = await runPreset("preset_save", { name, overwrite: false }, `Saved “${name}”.`);
+    if (names) {
+      presetNameInput.value = "";
+      renderPresets(names);
+    }
+    restorePresetFocus(presetNameInput, previous);
+  });
+
+  // ── Shortcuts ───────────────────────────────────────────────────────────
+  let recording = null;
+  let recordingReady = false;
+  let recordingTimeout = 0;
+  let holdRequests = Promise.resolve();
+  let renderedHotkeys = "";
+  const hotkeysHidden = () => $("#general").classList.contains("hidden");
+
+  function setHold(on) {
+    holdRequests = holdRequests.catch(console.warn).then(() => call("hotkey_hold", { on }));
+    return holdRequests;
+  }
+
+  function stopRecording() {
+    if (!recording) return;
+    const button = recording.button;
+    recording = null;
+    recordingReady = false;
+    clearTimeout(recordingTimeout);
+    $("#hotkeyRecorder").classList.add("hidden");
+    if (document.hasFocus() && document.activeElement === $("#cancelHotkey")) button.focus();
+    setHold(false).catch(console.warn);
+  }
+
+  async function startRecording(action, button) {
+    stopRecording();
+    const capture = { action, button };
+    recording = capture;
+    recordingTimeout = setTimeout(stopRecording, 29000);
+    $("#hotkeyMessage").dataset.error = "false";
+    $("#hotkeyMessage").textContent = "Hold two of Ctrl, Alt and Shift with a key, or use an F-key with one of them. Esc cancels.";
+    $("#hotkeyRecorder").classList.remove("hidden");
+    $("#cancelHotkey").focus();
+    try {
+      await setHold(true);
+      if (recording === capture) recordingReady = true;
+    } catch (e) {
+      if (recording === capture) {
+        stopRecording();
+        console.warn(e);
+      }
+    }
+  }
+
+  async function changeHotkey(action, combo) {
+    const error = await call("hotkey_set", { action, combo });
+    if (error) throw new Error(error);
+  }
+
+  window.addEventListener("keydown", async e => {
+    const capture = recording;
+    if (!capture) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      stopRecording();
+      return;
+    }
+    if (e.metaKey || e.key === "Meta") {
+      $("#hotkeyMessage").dataset.error = "true";
+      $("#hotkeyMessage").textContent = "Use Ctrl, Alt or Shift without the Windows key.";
+      return;
+    }
+    if (!recordingReady || e.repeat || [16, 17, 18, 91, 92, 93].includes(e.keyCode)) return;
+    recordingReady = false;
+    try {
+      await changeHotkey(capture.action, { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, vk: e.keyCode });
+      if (capture === recording) stopRecording();
+      refreshHotkeys();
+    } catch (e) {
+      if (capture === recording) {
+        $("#hotkeyMessage").dataset.error = "true";
+        $("#hotkeyMessage").textContent = e.message;
+        recordingReady = true;
+      }
+    }
+  }, true);
+  window.addEventListener("blur", stopRecording);
+  window.addEventListener("pagehide", stopRecording);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stopRecording(); });
+  $("#cancelHotkey").addEventListener("click", stopRecording);
+
+  async function refreshHotkeys() {
+    if (hotkeysHidden() || recording) return;
+    try {
+      const items = await call("hotkey_list");
+      if (hotkeysHidden() || recording) return;
+      const snapshot = JSON.stringify([s?.hotkeys, items]);
+      if (snapshot === renderedHotkeys) return;
+      renderedHotkeys = snapshot;
+      const rows = items.map(item => {
+        const row = document.createElement("li");
+        const action = document.createElement("span");
+        action.className = "hotkey-action";
+        action.textContent = item.label;
+        row.append(action);
+        for (const keys of [item.keys, item.extra].filter(Boolean)) {
+          const combo = document.createElement("kbd");
+          combo.textContent = keys.join(" + ");
+          row.append(combo);
+        }
+        const button = document.createElement("button");
+        button.className = "btn";
+        button.textContent = item.extra ? "Remove key" : "Add key";
+        button.setAttribute("aria-label", button.textContent + " for " + item.label);
+        const status = document.createElement("span");
+        status.className = "note";
+        status.setAttribute("role", "status");
+        status.textContent = s?.hotkeys ? [item.note, item.extraNote].filter(Boolean).join(" / ") : "";
+        button.onclick = async () => {
+          if (!item.extra) {
+            startRecording(item.id, button);
+            return;
+          }
+          stopRecording();
+          try {
+            await changeHotkey(item.id, null);
+            refreshHotkeys();
+          } catch (e) {
+            status.textContent = e.message;
+          }
+        };
+        row.append(button, status);
+        return row;
+      });
+      $("#hotkeyList").replaceChildren(...rows);
+    } catch (e) {
+      console.warn(e);
+    }
+  }
+
+  // ── Updates ─────────────────────────────────────────────────────────────
+  let update = null, shownNotes = null;
+  const ago = ms => {
+    const minutes = Math.round((Date.now() - ms) / 60000);
+    return minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : `${Math.round(minutes / 60)} h ago`;
+  };
+  function renderUpdate() {
+    const u = update;
+    if (!u) return;
+    const installed = u.channel === "installed";
+    const going = u.status === "downloading" || u.status === "installing";
+    const pct = u.status === "installing" ? 100 : Math.round((u.progress ?? 0) * 100);
+    $("#version").textContent = `Version ${u.current}${installed ? "" : " (test or portable exe)"}`;
+    $("#upTitle").textContent = u.version ? `Glowtune Lite ${u.version} is ready` : u.status === "latest" ? "You're up to date" : u.status === "checking" ? "Checking for updates…" : "Updates";
+    $("#upText").textContent = !installed ? "This copy wasn't installed with the Glowtune Lite installer, so it can't update itself."
+      : going ? (u.status === "installing" ? "Restarting Glowtune Lite…" : `Downloading… ${pct}%`)
+      : u.status === "error" ? u.error
+      : u.version ? `You have ${u.current}.`
+      : u.status === "latest" && u.checkedAt ? `Last checked ${ago(u.checkedAt)}.`
+      : "New versions install with one click, and your settings stay.";
+    $("#upText").classList.toggle("error", u.status === "error");
+    $("#upButton").classList.toggle("hidden", !installed || going);
+    $("#upButton").textContent = u.version ? (u.status === "error" ? "Try again" : "Update now") : "Check for updates";
+    $("#upButton").classList.toggle("primary", !!u.version);
+    $("#upButton").disabled = u.status === "checking";
+    $("#upBar").classList.toggle("hidden", !going);
+    $("#upBar").firstElementChild.style.width = pct + "%";
+    $("#upNotes").classList.toggle("hidden", !u.version);
+    if (u.version && shownNotes !== u.notes) {
+      shownNotes = u.notes;
+      renderNotes($("#upNotes"), u.notes);
+    }
+    $("#upSkip").classList.toggle("hidden", !u.version || going);
+    $("#upAuto").classList.toggle("hidden", !installed);
+  }
+  async function refreshUpdate() {
+    try {
+      const view = await call("update_status");
+      if (view) update = view;
+      renderUpdate();
+    } catch (error) { console.warn(error); }
+  }
+  $("#upButton").addEventListener("click", async () => {
+    await call(update?.version ? "update_install" : "update_check");
+    refreshUpdate();
+  });
+  $("#upSkip").addEventListener("click", async () => {
+    if (!update?.version) return;
+    await call("update_skip", { version: update.version });
+    $("#upSkip").textContent = "Skipped: no pop-up for this version";
+  });
+
+  // ── Links and timing ────────────────────────────────────────────────────
+  $$("[data-link]").forEach(button => button.addEventListener("click", () => call("open_link", { to: button.dataset.link })));
+  $("#toFeedback").addEventListener("click", () => openPage("feedback"));
+  $("#resume").addEventListener("click", () => call("pause_hour", { on: false }));
+  const showOffset = ms => $("#offset").textContent = (ms > 0 ? "+" : "") + (ms / 1000).toFixed(1) + " s";
+  $$("[data-nudge]").forEach(button => button.addEventListener("click", async () => showOffset(await call("lyrics_timing", { deltaMs: Number(button.dataset.nudge) }))));
+
+  // ── Live state ──────────────────────────────────────────────────────────
+  async function poll() {
+    let st;
+    const version = revision;
+    await writes;
+    try { st = await call("get_state"); } catch { return; }
+    if (revision === version && JSON.stringify(st.settings) !== JSON.stringify(s)) {
+      s = st.settings;
+      render();
+    }
+    if (revision === version) displayLyricsMove(st.lyricsMoving);
+    refreshHotkeys();
+    if (page === "about") refreshUpdate();
+    document.documentElement.style.setProperty("--album", st.accent);
+    drawPictures(st.artId, st.colours);
+    const note = { loading: "looking for lyrics", none: "no synced lyrics for this song", plain: "this song only has unsynced lyrics", instrumental: "instrumental" }[st.lyricsStatus];
+    const playing = st.title
+      ? [st.artist ? `${st.title} by ${st.artist}` : st.title, note || (st.source && `in ${st.source}`)].filter(Boolean).join(", ")
+      : "Play a song in any app. Lyrics and glow start by themselves.";
+    $("#nowPlaying").textContent = playing;
+    $("#nowPlaying").title = playing;
+    showOffset(st.offsetMs);
+    $("#glowtuneBanner").classList.toggle("hidden", !st.glowtuneOpen);
+    $("#pauseBanner").classList.toggle("hidden", !st.paused || st.glowtuneOpen);
+    $("#mem").textContent = `${Math.round(st.memoryMb)} MB`;
+  }
+
+  (async () => {
+    s = await call("get_settings");
+    await refreshDisplays();
+    render();
+    await poll();
+    setInterval(poll, 600);
+  })();
+</script>
+</body>
+</html>

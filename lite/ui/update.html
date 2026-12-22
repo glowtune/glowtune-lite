@@ -1,0 +1,168 @@
+<!doctype html>
+<!-- Adapted from Coucou (c) 2026 Louis Raillé, MIT License. -->
+<!-- The update pop-up: a glass card in the bottom-right corner when a new
+     version is out, ported from the full Glowtune. It takes no focus and never
+     shows over a full-screen game (`update.rs`). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glowtune Lite update</title>
+<style>
+  @font-face {
+    font-family: "Instrument Sans Variable";
+    src: url("fonts/instrument-sans-latin-standard-normal.woff2") format("woff2");
+    font-weight: 400 700; font-stretch: 75% 100%;
+  }
+  @font-face {
+    font-family: "Bricolage Grotesque Variable";
+    src: url("fonts/bricolage-grotesque-latin-standard-normal.woff2") format("woff2");
+    font-weight: 200 800; font-stretch: 75% 100%;
+  }
+  :root {
+    --c1: #8b7cff; --c2: #5ca0ff;
+    --ink: #f2eff7; --soft: rgba(242, 239, 247, .62); --faint: rgba(242, 239, 247, .38);
+    --hairline: rgba(255, 255, 255, .08); --tint: rgba(20, 17, 28, .5); --radius: 14px;
+    color-scheme: dark;
+  }
+  html, body { margin: 0; overflow: hidden; background: transparent; }
+  main {
+    font-family: "Instrument Sans Variable", "Segoe UI Variable Text", system-ui, sans-serif;
+    color: var(--ink); height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; user-select: none;
+    background:
+      radial-gradient(120% 70% at 0% 0%, color-mix(in oklab, var(--c1) 26%, transparent), transparent 62%),
+      radial-gradient(90% 60% at 100% 100%, color-mix(in oklab, var(--c2) 14%, transparent), transparent 70%),
+      var(--tint);
+    animation: rise 380ms cubic-bezier(.2, .9, .25, 1) both;
+  }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+  @media (prefers-reduced-motion: reduce) { main { animation: none; } }
+  header { display: flex; gap: 14px; align-items: flex-start; padding: 20px 18px 14px 20px; }
+  .mark { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px;
+    background: linear-gradient(135deg, var(--c1), var(--c2)); box-shadow: 0 6px 22px color-mix(in oklab, var(--c1) 45%, transparent); }
+  .mark svg { width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .titles { flex: 1; min-width: 0; }
+  h1 { margin: 0; font-family: "Bricolage Grotesque Variable", "Segoe UI Variable Display", system-ui, sans-serif; font-size: 21px; font-weight: 740; font-stretch: 90%; line-height: 1.2; }
+  .sub { margin: 3px 0 0; font-size: 12.5px; color: var(--faint); }
+  .x { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: -4px -4px 0 0; padding: 0; border: 0; border-radius: 50%; background: transparent; }
+  .x svg { width: 15px; height: 15px; fill: none; stroke: var(--soft); stroke-width: 2; stroke-linecap: round; }
+  .scroll { overflow-y: auto; margin: 0 8px; padding: 12px; border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); user-select: text; font-size: 13px; line-height: 18px; color: var(--soft); }
+  .scroll::-webkit-scrollbar { width: 6px; }
+  .scroll::-webkit-scrollbar-thumb { border-radius: 3px; background: rgba(255, 255, 255, .14); }
+  .scroll p { margin: 0 0 6px; }
+  .scroll .h { margin-top: 8px; color: var(--ink); font-weight: 650; }
+  .scroll .h:first-child { margin-top: 0; }
+  .scroll .li { position: relative; padding-left: 14px; }
+  .scroll .li::before { content: ""; position: absolute; left: 2px; top: 7px; width: 5px; height: 5px; border-radius: 50%; background: color-mix(in oklab, var(--c1) 70%, #fff); }
+  footer { display: grid; gap: 10px; padding: 14px 18px 18px 20px; }
+  .buttons { display: flex; align-items: center; gap: 8px; }
+  .grow { flex: 1; }
+  button { height: 32px; padding: 0 14px; border: 1px solid var(--hairline); border-radius: calc(var(--radius) * .7); background: rgba(255, 255, 255, .07); font: inherit; font-size: 13px; color: inherit; cursor: pointer; }
+  button:hover { background: rgba(255, 255, 255, .12); }
+  button:focus-visible { outline: 2px solid color-mix(in oklab, var(--c1) 70%, #fff); outline-offset: 2px; }
+  .primary { border-color: transparent; background: linear-gradient(135deg, var(--c1), color-mix(in oklab, var(--c2) 80%, var(--c1))); font-weight: 620; color: #fff; }
+  .primary:hover { background: linear-gradient(135deg, color-mix(in oklab, var(--c1) 85%, #fff), var(--c2)); }
+  .quiet { padding: 0 6px; border: 0; background: none; color: var(--faint); font-size: 12.5px; }
+  .quiet:hover { background: none; color: var(--soft); text-decoration: underline; }
+  .state { margin: 0; font-size: 12.5px; line-height: 17px; color: var(--soft); }
+  .state.error { color: #ffb4b4; }
+  .progress { height: 6px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, .08); }
+  .progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--c1), var(--c2)); transition: width 240ms ease; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header data-tauri-drag-region>
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span>
+    <div class="titles" data-tauri-drag-region>
+      <h1 id="title">Update ready</h1>
+      <p class="sub" id="sub"></p>
+    </div>
+    <button class="x" id="x" title="Later (Esc)" aria-label="Later"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </header>
+  <section class="scroll" id="notes" aria-label="What's new"></section>
+  <footer>
+    <div class="progress hidden" id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+    <p class="state hidden" id="state" role="status"></p>
+    <div class="buttons" id="buttons">
+      <button class="primary" id="update">Update now</button>
+      <button id="later">Later</button>
+      <span class="grow"></span>
+      <button class="quiet" id="skip">Skip this version</button>
+    </div>
+  </footer>
+</main>
+<script src="notes.js"></script>
+<script>
+  const call = (cmd, args = {}) => window.__TAURI__.core.invoke("lite", { cmd, args });
+  const $ = id => document.getElementById(id);
+  const close = () => window.__TAURI__.window.getCurrentWindow().close();
+  let view = null, shownNotes = null, playing = false;
+
+  const busy = () => view?.status === "downloading" || view?.status === "installing";
+  const day = iso => {
+    const d = new Date(iso || "");
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  };
+
+  function render() {
+    if (!view) return;
+    $("title").textContent = `Glowtune Lite ${view.version ?? ""}`.trim();
+    $("sub").textContent = [`You have ${view.current}`, day(view.date) && `released ${day(view.date)}`].filter(Boolean).join(", ");
+    if (shownNotes !== view.notes) {
+      shownNotes = view.notes;
+      renderNotes($("notes"), view.notes);
+    }
+    const going = busy();
+    const pct = view.status === "installing" ? 100 : Math.round((view.progress ?? 0) * 100);
+    $("x").classList.toggle("hidden", going);
+    $("buttons").classList.toggle("hidden", going);
+    $("bar").classList.toggle("hidden", !going);
+    $("bar").firstElementChild.style.width = pct + "%";
+    $("bar").setAttribute("aria-valuenow", pct);
+    const error = view.status === "error" && view.error;
+    const text = going ? (view.status === "installing" ? "Restarting Glowtune Lite…" : `Downloading… ${pct}%`)
+      : error || (playing ? "Lyrics and glow stop for a few seconds while Glowtune Lite restarts." : "");
+    $("state").textContent = text;
+    $("state").classList.toggle("hidden", !text);
+    $("state").classList.toggle("error", !!error && !going);
+    $("update").textContent = view.status === "error" ? "Try again" : "Update now";
+    $("update").classList.toggle("hidden", !view.version);
+    $("skip").classList.toggle("hidden", !view.version);
+    $("later").textContent = view.version ? "Later" : "Close";
+  }
+
+  async function poll() {
+    try {
+      view = await call("update_status");
+      render();
+    } catch { /* Lite is closing for the installer */ }
+  }
+
+  call("get_state").then(state => {
+    playing = !!state.playing;
+    const [a, b] = state.palette || [];
+    if (a) {
+      document.documentElement.style.setProperty("--c1", a);
+      document.documentElement.style.setProperty("--c2", b || a);
+    }
+    render();
+  }).catch(console.warn);
+
+  $("update").addEventListener("click", async () => {
+    await call("update_install");
+    poll();
+  });
+  $("later").addEventListener("click", close);
+  $("x").addEventListener("click", close);
+  $("skip").addEventListener("click", async () => {
+    if (view?.version) await call("update_skip", { version: view.version });
+    close();
+  });
+  window.addEventListener("keydown", event => { if (event.key === "Escape" && !busy()) close(); });
+  poll();
+  setInterval(poll, 300);
+</script>
+</body>
+</html>

@@ -150,6 +150,9 @@ impl Lite {
         if new.start_with_windows != current.start_with_windows {
             sys::set_start_with_windows(new.start_with_windows);
         }
+        if new.more_lyrics_sources != current.more_lyrics_sources {
+            self.lyrics.ask_more(new.more_lyrics_sources);
+        }
         *current = new.clone();
         drop(current);
         if hotkeys_changed {
@@ -1021,6 +1024,10 @@ fn main() {
             // A new install's first start doesn't get the support card.
             let had_settings = settings_path.exists();
             let settings = Settings::load(&settings_path);
+            // So that only the very first start counts as one.
+            if !had_settings && let Err(e) = settings.save(&settings_path) {
+                tracing::warn!("settings not saved: {e}");
+            }
 
             let overlay = match Overlay::spawn(settings.overlay_config(true)) {
                 Ok(o) => Some(Arc::new(o)),
@@ -1043,6 +1050,7 @@ fn main() {
                     let _ = lyrics_wake.send(());
                 }),
             ));
+            lyrics.ask_more(settings.more_lyrics_sources);
             let lite = Arc::new(Lite {
                 app: handle.clone(),
                 settings: Mutex::new(settings),
@@ -1096,6 +1104,10 @@ fn main() {
                 let address = address.inner().clone();
                 support::on_start(lite.clone(), address.clone(), had_settings);
                 update::start(lite.clone(), address);
+            }
+            // Lite has no window of its own: show a new user where it is.
+            if !had_settings {
+                open_settings(app.handle());
             }
             tracing::info!("Glowtune Lite {} started", env!("CARGO_PKG_VERSION"));
             Ok(())

@@ -16,6 +16,9 @@
 //! is offered over a full-screen game. An installer must be signed with
 //! Lite's update key (`plugins.updater.pubkey` in tauri.conf.json) or it is
 //! refused; while that key is empty, updates are off.
+//!
+//! The Microsoft Store copy never checks: the Store updates it, and Store
+//! policy forbids updating it any other way.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -41,6 +44,8 @@ pub(crate) enum Channel {
     Installed,
     /// A plain exe (a test build): installs nothing.
     Manual,
+    /// The Microsoft Store package: the Store updates it.
+    Store,
 }
 
 /// What the windows show.
@@ -87,7 +92,7 @@ impl Updates {
             .unwrap_or_default();
         Self {
             view: Mutex::new(View {
-                channel: channel(installed, key),
+                channel: channel(crate::sys::packaged(), installed, key),
                 current: app.package_info().version.to_string(),
                 status: "idle",
                 version: None,
@@ -128,8 +133,10 @@ impl Updates {
     }
 }
 
-fn channel(installed: bool, key: &str) -> Channel {
-    if installed && !key.trim().is_empty() {
+fn channel(packaged: bool, installed: bool, key: &str) -> Channel {
+    if packaged {
+        Channel::Store
+    } else if installed && !key.trim().is_empty() {
         Channel::Installed
     } else {
         Channel::Manual
@@ -373,9 +380,11 @@ mod tests {
 
     #[test]
     fn only_an_installed_copy_with_a_key_updates() {
-        assert_eq!(channel(true, "key"), Channel::Installed);
-        assert_eq!(channel(false, "key"), Channel::Manual);
-        assert_eq!(channel(true, ""), Channel::Manual);
+        assert_eq!(channel(false, true, "key"), Channel::Installed);
+        assert_eq!(channel(false, false, "key"), Channel::Manual);
+        assert_eq!(channel(false, true, ""), Channel::Manual);
+        // The Store copy never updates itself, whatever else is true.
+        assert_eq!(channel(true, true, "key"), Channel::Store);
     }
 
     #[test]

@@ -27,7 +27,7 @@ Lite keeps no listening history.
 | Where to | What is sent | Why |
 |---|---|---|
 | **lrclib.net** | Song title, artist, album and length | To find synced lyrics. LRCLIB is a free, open lyrics database. |
-| **music.163.com** (NetEase) and **lyrics.kugou.com** (KuGou), **only when LRCLIB has no synced lyrics** | Song title, artist and length | To find synced lyrics for more songs |
+| **music.163.com** (NetEase) and **lyrics.kugou.com** (KuGou), **only when LRCLIB has no synced lyrics** | Song title, artist and length | To find synced lyrics for more songs. Settings › Lyrics turns this off; it starts off in the Microsoft Store copy |
 | **github.com** (Glowtune Lite's own releases page), **only in copies installed with the installer** | Nothing about you (a plain file download) | To see if a new version is out: shortly after Lite starts and every 6 hours (switch off in Settings › About). If you choose to update, the new installer comes from the same place. |
 | **api.web3forms.com**, **only when you press Send** in Settings › Feedback | What you wrote (your name or nickname, kind, part of the app, title, message, and for a review your rating and whether it may be shown on Glowtune's website), your email if you typed one, and, if "Include app info" is on: Lite's version and whether it was installed, your Windows version, which music app is playing, and which looks are on for each screen. Settings shows the exact list before you send. As with any website, the service also sees your internet (IP) address. | So your message reaches the developer. Web3Forms passes it on by email. Never your songs or history. |
 

@@ -149,9 +149,59 @@ pub fn windows_version() -> String {
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_NAME: &str = "Glowtune Lite";
 
+/// True when running from an MSIX package (the Microsoft Store copy).
+#[cfg(windows)]
+pub fn packaged() -> bool {
+    use windows::Win32::Foundation::APPMODEL_ERROR_NO_PACKAGE;
+    use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    let mut len = 0u32;
+    // SAFETY: a length query with no buffer; it only writes `len`.
+    let rc = unsafe { GetCurrentPackageFullName(&mut len, None) };
+    rc != APPMODEL_ERROR_NO_PACKAGE
+}
+
+#[cfg(not(windows))]
+pub fn packaged() -> bool {
+    false
+}
+
+/// The startup entry declared in the package's manifest
+/// (`scripts/package-msix.ps1`).
+#[cfg(windows)]
+const STARTUP_TASK: &str = "GlowtuneLiteStartup";
+
+/// A packaged app's Run key is a private copy that Windows never reads, so the
+/// Store copy switches its startup task instead. Waited for off the caller's
+/// thread, which may be the window thread.
+#[cfg(windows)]
+fn set_startup_task(on: bool) {
+    std::thread::spawn(move || {
+        use windows::ApplicationModel::StartupTask;
+        use windows::core::HSTRING;
+        let result = StartupTask::GetAsync(&HSTRING::from(STARTUP_TASK))
+            .and_then(|task| task.join())
+            .and_then(|task| {
+                if on {
+                    // Stays off if it was switched off in Task Manager.
+                    let state = task.RequestEnableAsync()?.join()?;
+                    tracing::info!("start with Windows: state {}", state.0);
+                    Ok(())
+                } else {
+                    task.Disable()
+                }
+            });
+        if let Err(e) = result {
+            tracing::warn!("start with Windows: {e}");
+        }
+    });
+}
+
 /// Adds or removes Lite from the programs Windows starts at sign-in.
 #[cfg(windows)]
 pub fn set_start_with_windows(on: bool) {
+    if packaged() {
+        return set_startup_task(on);
+    }
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegDeleteValueW,
         RegOpenKeyExW, RegSetValueExW,

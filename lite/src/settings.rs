@@ -244,6 +244,9 @@ pub struct Settings {
 
     /// Start Lite when Windows starts.
     pub start_with_windows: bool,
+    /// Ask NetEase and KuGou too when LRCLIB has no synced lyrics. Off to
+    /// begin with in the Microsoft Store copy.
+    pub more_lyrics_sources: bool,
     pub hotkeys: bool,
     pub hotkey_extras: crate::hotkeys::Extras,
     /// "Don't show this again" on the support card.
@@ -291,6 +294,7 @@ impl Default for Settings {
             shuffle: Default::default(),
             screen_shuffle: BTreeMap::new(),
             start_with_windows: false,
+            more_lyrics_sources: !crate::sys::packaged(),
             hotkeys: true,
             hotkey_extras: Default::default(),
             support_off: false,

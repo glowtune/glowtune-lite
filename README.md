@@ -8,12 +8,36 @@
 
 Album-coloured glow around your screen edges · lyrics in time with the song · a live wallpaper for whatever's playing.
 
-**[⬇️ The full Glowtune](https://github.com/glowtune/glowtune/releases/latest)** &nbsp;·&nbsp; [🔒 Privacy](PRIVACY.md) &nbsp;·&nbsp; [🐞 Report a bug](#-report-a-problem) &nbsp;·&nbsp; **[☕ Support us](https://ko-fi.com/glowtune)**
+<br />
+
+<img src="docs/media/hero.jpg" alt="Glowtune Lite as the wallpaper: a flip clock, a CD card and the lyric line being sung" width="860" />
+
+<br />
+
+**[⬇️ Download for Windows](../../releases/latest)** &nbsp;·&nbsp; [Get the full Glowtune](https://github.com/glowtune/glowtune/releases/latest) &nbsp;·&nbsp; [🔒 Privacy](PRIVACY.md) &nbsp;·&nbsp; [🐞 Report a bug](#-report-a-problem) &nbsp;·&nbsp; **[☕ Support us](https://ko-fi.com/glowtune)**
+
+[![Latest release](https://img.shields.io/github/v/release/glowtune/glowtune-lite?style=flat-square&label=release)](../../releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/glowtune/glowtune-lite/total?style=flat-square)](../../releases)
+[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?style=flat-square)](#-install)
+[![GPL-3.0 license](https://img.shields.io/github/license/glowtune/glowtune-lite?style=flat-square)](LICENSE)
 
 </div>
 
 > [!NOTE]
-> Glowtune Lite is an early build, and there's no download yet. Releases will appear on the [releases page](../../releases).
+> Glowtune Lite is an early build. Things will break now and then; when they do, please [tell us](#-report-a-problem).
+
+<p align="center">
+  <b>Jump to:</b>
+  <a href="#lite-or-the-full-glowtune">Lite or full</a> ·
+  <a href="#-what-it-does">Features</a> ·
+  <a href="#-install">Install</a> ·
+  <a href="#%EF%B8%8F-hotkeys">Hotkeys</a> ·
+  <a href="#-faq">FAQ</a> ·
+  <a href="#-support-glowtune">Support</a> ·
+  <a href="#%EF%B8%8F-build-from-source">Build</a>
+</p>
+
+---
 
 ## Lite or the full Glowtune?
 
@@ -57,9 +81,28 @@ Eight cards that show the cover, and move when the song changes. Drag the card o
 
 ## 📥 Install
 
-There's no download yet. When there is, it will be a single installer that installs for your user only, with no admin rights, and a card will tell you when a new version is out.
+Download `Glowtune-Lite_x.y.z_x64-setup.exe` from the [latest release](../../releases/latest) and run it. It installs for your user only, no admin rights needed, and a small card tells you when there's a new version.
 
-Needs Windows 10 or 11 (64-bit). The Settings window and the pop-up cards use Microsoft's WebView2 runtime; the part that draws on your screen doesn't.
+**[⬇️ Latest release](../../releases/latest)**
+
+Needs Windows 10 or 11 (64-bit). The installer fetches Microsoft's WebView2 runtime if your PC doesn't have it: the Settings window and the pop-up cards use it, the part that draws on your screen doesn't.
+
+Lite waits in the tray, by the clock. Play a song in any app, and press Ctrl+Alt+E for the quick panel.
+
+<details>
+<summary><b>Windows says "Windows protected your PC"?</b></summary>
+
+<br />
+
+Windows shows this for new downloads it hasn't seen often yet. It isn't a virus warning. To check the file is the one we published, compare its fingerprint with `SHA256SUMS.txt` on the release page:
+
+```powershell
+Get-FileHash .\Glowtune-Lite_x.y.z_x64-setup.exe
+```
+
+If they match, choose **More info**, then **Run anyway**. Never turn off Microsoft Defender for any app.
+
+</details>
 
 ## ⌨️ Hotkeys
 
@@ -75,13 +118,60 @@ They work from any app. Settings › General lists them all, and you can add a s
 | T | Lyrics timing back to 0 s |
 | O | Open / close Settings |
 
+## ❓ FAQ
+
+<details>
+<summary><b>I started it and nothing appeared</b></summary>
+
+<br />
+
+Lite has no window of its own. It waits in the tray, by the clock (it may be behind the **^** arrow). Click its icon to open Settings, then play a song in any app.
+
+</details>
+
+<details>
+<summary><b>A song has no lyrics</b></summary>
+
+<br />
+
+Not every song has timed lyrics. Lite asks LRCLIB first, then NetEase and KuGou. Settings › Lyrics turns those two on or off.
+
+</details>
+
+<details>
+<summary><b>The lyrics run early or late</b></summary>
+
+<br />
+
+Press **Sync** in Settings › Lyrics as the singer starts a line, or nudge them with <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>,</kbd> and <kbd>.</kbd> from any app. Lite remembers it for that song.
+
+</details>
+
+<details>
+<summary><b>Can I keep my own wallpaper, or Wallpaper Engine?</b></summary>
+
+<br />
+
+Yes. Pick **None** under Wallpaper: your Windows wallpaper stays, with the lyrics, clock and album art on top of it.
+
+</details>
+
+<details>
+<summary><b>I don't want the glow over games</b></summary>
+
+<br />
+
+Settings › Glow can hide it over full-screen games and videos, and it does from the start.
+
+</details>
+
 ## 🔒 Privacy
 
 No account, no analytics, no Glowtune server. What goes online (lyrics lookups, the update check, and feedback when you press Send) is listed in [PRIVACY.md](PRIVACY.md).
 
 ## 🐞 Report a problem
 
-[Open an issue](../../issues/new/choose), send it from the app (Settings › Feedback) or ask on [our Discord](https://discord.gg/j6sxamF2ds). Say what you did, what happened and what was playing; a screenshot helps. Security problems: [SECURITY.md](SECURITY.md).
+[Open an issue](../../issues/new/choose), send it from the app (Settings › Feedback), ask on [our Discord](https://discord.gg/j6sxamF2ds) or write to us on [Instagram](https://www.instagram.com/glowtune.glow). Say what you did, what happened and what was playing; a screenshot helps. Security problems: [SECURITY.md](SECURITY.md).
 
 ## ☕ Support Glowtune
 

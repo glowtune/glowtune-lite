@@ -56,6 +56,7 @@ pub(crate) fn info(
                 match channel {
                     Channel::Installed => "installer",
                     Channel::Manual => "test or portable exe",
+                    Channel::Store => "Microsoft Store",
                 }
             ),
         ),

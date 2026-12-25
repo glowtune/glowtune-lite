@@ -261,6 +261,8 @@
           <p class="note wide">If this song's words come too soon or too late. Lite remembers it for the song.</p>
           <span class="lab">Explicit words</span>
           <div class="check"><span>Hide them with ✱</span><button class="switch" role="switch" aria-label="Hide explicit words" data-key="hideExplicit"></button></div>
+          <span class="lab">More sources</span>
+          <div class="check"><span>Also ask NetEase and KuGou when LRCLIB has no synced lyrics</span><button class="switch" role="switch" aria-label="More lyrics sources" data-key="moreLyricsSources"></button></div>
         </div>
       </section>
 
@@ -1401,9 +1403,11 @@
     const installed = u.channel === "installed";
     const going = u.status === "downloading" || u.status === "installing";
     const pct = u.status === "installing" ? 100 : Math.round((u.progress ?? 0) * 100);
-    $("#version").textContent = `Version ${u.current}${installed ? "" : " (test or portable exe)"}`;
+    const store = u.channel === "store";
+    $("#version").textContent = `Version ${u.current}${installed ? "" : store ? " (Microsoft Store)" : " (test or portable exe)"}`;
     $("#upTitle").textContent = u.version ? `Glowtune Lite ${u.version} is ready` : u.status === "latest" ? "You're up to date" : u.status === "checking" ? "Checking for updates…" : "Updates";
-    $("#upText").textContent = !installed ? "This copy wasn't installed with the Glowtune Lite installer, so it can't update itself."
+    $("#upText").textContent = store ? "This copy comes from the Microsoft Store, which keeps it up to date."
+      : !installed ? "This copy wasn't installed with the Glowtune Lite installer, so it can't update itself."
       : going ? (u.status === "installing" ? "Restarting Glowtune Lite…" : `Downloading… ${pct}%`)
       : u.status === "error" ? u.error
       : u.version ? `You have ${u.current}.`

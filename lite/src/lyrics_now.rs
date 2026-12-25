@@ -8,7 +8,7 @@
 //! ```
 //! Network trouble isn't cached: the next play of that song asks again.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -93,6 +93,8 @@ impl Shown {
 pub struct LyricsNow {
     client: Option<LrclibClient>,
     more: Option<MoreSources>,
+    /// The "More lyrics sources" setting.
+    ask_more: AtomicBool,
     cache: Option<LyricsCache>,
     generation: AtomicU64,
     shown: Mutex<Shown>,
@@ -115,6 +117,7 @@ impl LyricsNow {
             more: MoreSources::new()
                 .map_err(|e| tracing::warn!("more lyrics sources: {e}"))
                 .ok(),
+            ask_more: AtomicBool::new(true),
             cache: LyricsCache::new(cache_dir)
                 .map_err(|e| tracing::warn!("lyrics cache off: {e}"))
                 .ok(),
@@ -122,6 +125,11 @@ impl LyricsNow {
             shown: Mutex::new(Shown::empty(None, "none")),
             changed,
         }
+    }
+
+    /// Takes the "More lyrics sources" setting, for the lookups from now on.
+    pub fn ask_more(&self, on: bool) {
+        self.ask_more.store(on, Ordering::Relaxed);
     }
 
     pub fn shown(&self) -> Shown {
@@ -194,13 +202,18 @@ impl LyricsNow {
                     (not_found(), true)
                 }
             };
+            let more = this
+                .more
+                .as_ref()
+                .filter(|_| this.ask_more.load(Ordering::Relaxed));
             let mut entry = CacheEntry {
                 lyrics: found,
                 offset_ms: 0,
-                source: "lrclib+".into(),
+                // The "+" says the other catalogues were asked too.
+                source: if more.is_some() { "lrclib+" } else { "lrclib" }.into(),
             };
             if let (CachedLyrics::Plain(_) | CachedLyrics::NotFound { .. }, Some(more)) =
-                (&entry.lyrics, this.more.as_ref())
+                (&entry.lyrics, more)
             {
                 match elsewhere(more, &title, &artist, duration).await {
                     Elsewhere::Found(f) => {

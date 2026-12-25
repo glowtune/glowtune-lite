@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, CloseHandle, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::MapWindowPoints;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -32,11 +32,12 @@ use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, FindWindowW, GA_PARENT, GW_HWNDPREV, GWL_STYLE, GetAncestor,
-    GetClassNameW, GetParent, GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect,
-    HWND_NOTOPMOST, HWND_TOP, IsWindow, IsWindowVisible, SMTO_NORMAL, SW_HIDE, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageTimeoutW, SetParent,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_CHILD, WS_POPUP,
+    EnumWindows, FindWindowExW, FindWindowW, GA_PARENT, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE,
+    GetAncestor, GetClassNameW, GetParent, GetTopWindow, GetWindow, GetWindowLongPtrW,
+    GetWindowRect, HWND_NOTOPMOST, HWND_TOP, IsWindow, IsWindowVisible, LWA_ALPHA, SMTO_NORMAL,
+    SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+    SendMessageTimeoutW, SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, WS_CHILD, WS_EX_LAYERED, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
@@ -143,6 +144,27 @@ pub fn attach(hwnd: isize, rect: [i32; 4]) -> bool {
 /// style to give back).
 pub(crate) fn attach_scene(window: HWND, rect: [i32; 4]) -> bool {
     find_host(false).is_some_and(|host| attach_to_host(window, rect, host, false, false, false))
+}
+
+/// Lets the user's own wallpaper show through a scene window in the layer
+/// wherever it draws nothing ("None"; every other look draws an opaque base).
+/// Windows only blends a window inside another one when it is "layered"
+/// (without it the empty parts are black), and the exe's manifest must say
+/// it's made for Windows 10 and 11. Call it **before the window is first
+/// shown**, and leave it on: layered later, the window stays black.
+pub(crate) fn see_through(window: HWND) {
+    // SAFETY: an extended style of our own window.
+    unsafe {
+        let now = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        let layered = WS_EX_LAYERED.0 as isize;
+        if now & layered != 0 {
+            return;
+        }
+        SetWindowLongPtrW(window, GWL_EXSTYLE, now | layered);
+        if let Err(e) = SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA) {
+            tracing::warn!("wallpaper: couldn't make it see-through: {e}");
+        }
+    }
 }
 
 /// Stacks immediately below the desktop icons and above the scene. The lyrics

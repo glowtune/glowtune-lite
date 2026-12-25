@@ -246,7 +246,8 @@ mod tests {
                 "secondary",
                 &serde_json::json!({
                     "wallOn": true, "wallBackground": "silk", "lyricsStyle": "rain",
-                    "lyricsBox": [25, 30, 800, 160], "clockAt": [100, 200], "cardAt": [9000, 8000]
+                    "lyricsBox": [25, 30, 800, 160], "clockAt": [100, 200], "cardAt": [9000, 8000],
+                    "clockSize": 150, "cardSize": 70
                 }),
             )
             .unwrap();
@@ -315,6 +316,8 @@ mod tests {
             reapplied.wall_settings("secondary").card_at,
             Some([9000, 8000])
         );
+        assert_eq!(reapplied.wall_settings("secondary").clock_size, Some(150));
+        assert_eq!(reapplied.wall_settings("secondary").card_size, Some(70));
         assert_eq!(reapplied.wall_clock, "minimal");
         reapplied.set_lyrics_place("wall");
         assert_eq!(reapplied.lyrics_size, 145.0);

@@ -19,10 +19,12 @@ pub const WALL_STYLES: [&str; 20] = [
 pub const CLOCKS: [&str; 7] = [
     "none", "outline", "solid", "minimal", "flip", "dial", "ring",
 ];
-/// Wallpapers drawn natively so far.
-pub const BACKGROUNDS: [&str; 12] = [
-    "art", "cover", "silk", "water", "frost", "mosaic", "halftone", "dots", "living", "aurora",
-    "ascii", "caustics",
+/// Wallpapers drawn natively so far. "none": nothing of ours behind the words,
+/// so the user's own Windows wallpaper shows. Like the clock's "none", it is
+/// never one of Shuffle's looks.
+pub const BACKGROUNDS: [&str; 13] = [
+    "none", "art", "cover", "silk", "water", "frost", "mosaic", "halftone", "dots", "living",
+    "aurora", "ascii", "caustics",
 ];
 
 pub const GLOW_SHAPES: [&str; 13] = [
@@ -111,6 +113,11 @@ pub(crate) struct DisplayOverrides {
     clock_at: Option<[u16; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     card_at: Option<[u16; 2]>,
+    /// How big they are drawn there, in per cent of the usual size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    clock_size: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    card_size: Option<u16>,
 }
 
 fn read_display_box<'de, D: serde::Deserializer<'de>>(
@@ -146,6 +153,12 @@ impl DisplayOverrides {
             .flatten()
         {
             *at = at.map(|v| v.min(native_ui::WHOLE));
+        }
+        for size in [&mut self.clock_size, &mut self.card_size]
+            .into_iter()
+            .flatten()
+        {
+            *size = (*size).clamp(*native_ui::SIZES.start(), *native_ui::SIZES.end());
         }
         if let Some(size) = &mut self.lyrics_size {
             clamp(size, 70.0, 160.0, 100.0);
@@ -212,6 +225,11 @@ pub struct Settings {
     pub(crate) clock_at: Option<[u16; 2]>,
     #[serde(skip)]
     pub(crate) card_at: Option<[u16; 2]>,
+    /// The same for their sizes.
+    #[serde(skip)]
+    pub(crate) clock_size: Option<u16>,
+    #[serde(skip)]
+    pub(crate) card_size: Option<u16>,
     pub(crate) display_overrides: BTreeMap<String, DisplayOverrides>,
 
     /// "album" (the cover's colours) or "mine".
@@ -265,6 +283,8 @@ impl Default for Settings {
             card_place: "left".into(),
             clock_at: None,
             card_at: None,
+            clock_size: None,
+            card_size: None,
             display_overrides: BTreeMap::new(),
             colour_mode: "album".into(),
             my_colours: MY_COLOURS.map(String::from),
@@ -321,9 +341,9 @@ impl Settings {
         }
     }
 
-    /// Switching the clock or the art card off on a screen (`other`: its id;
-    /// None is the main one) also stops that screen's Shuffle of it, or the
-    /// next song would bring it back.
+    /// Switching the clock or the art card off, or the wallpaper to "none", on
+    /// a screen (`other`: its id; None is the main one) also stops that
+    /// screen's Shuffle of it, or the next song would bring it back.
     pub(crate) fn off_stops_shuffle(&mut self, other: Option<&str>, patch: &serde_json::Value) {
         let shuffle = match other {
             Some(id) => match self.screen_shuffle.get_mut(id) {
@@ -337,6 +357,9 @@ impl Settings {
         }
         if patch["wallClock"] == "none" {
             shuffle.clock.on = false;
+        }
+        if patch["wallBackground"] == "none" {
+            shuffle.wallpaper.on = false;
         }
     }
 
@@ -503,6 +526,8 @@ impl Settings {
             wall.lyrics_size = display.lyrics_size.unwrap_or(wall.lyrics_size);
             wall.clock_at = display.clock_at;
             wall.card_at = display.card_at;
+            wall.clock_size = display.clock_size;
+            wall.card_size = display.card_size;
             if let Some(placement) = display.lyrics_box {
                 wall.lyrics_box = placement;
             }
@@ -555,7 +580,10 @@ impl Settings {
                 .iter()
                 // Null puts a thing back where it usually is.
                 .any(|(key, value)| {
-                    !matches!(key.as_str(), "lyricsBox" | "clockAt" | "cardAt") && value.is_null()
+                    !matches!(
+                        key.as_str(),
+                        "lyricsBox" | "clockAt" | "cardAt" | "clockSize" | "cardSize"
+                    ) && value.is_null()
                 })
         {
             return Err("Invalid display settings".into());
@@ -923,6 +951,26 @@ mod tests {
         assert!(s.shuffle.art.on && !s.shuffle_of("side", false).art.on);
     }
 
+    /// "None" (the user's own wallpaper shows) is kept, each screen has its
+    /// own, it stops that screen's Shuffle and Shuffle never picks it.
+    #[test]
+    fn a_screen_can_have_no_wallpaper_of_ours() {
+        let mut s = Settings::default();
+        s.shuffle.wallpaper.on = true;
+        s.shuffle.wallpaper.picks = vec!["none".into(), "silk".into()];
+        let none = serde_json::json!({ "wallBackground": "none" });
+        s.apply_display_patch("side", &serde_json::json!({ "wallBackground": "water" }))
+            .unwrap();
+        s.apply_display_patch("main", &none).unwrap();
+        s.off_stops_shuffle(None, &none);
+        assert!(!s.shuffle.wallpaper.on);
+        s.shuffle.sanitize();
+        assert_eq!(s.shuffle.wallpaper.picks, ["silk"]);
+        let s = s.sanitized();
+        assert_eq!(s.wall_settings("main").wall_background, "none");
+        assert_eq!(s.wall_settings("side").wall_background, "water");
+    }
+
     #[test]
     fn a_shared_change_reaches_a_screen_with_its_own_choice() {
         let mut s = Settings::default();
@@ -1001,7 +1049,25 @@ mod tests {
             s.apply_display_patch("side", &serde_json::json!({ "clockAt": [20000, 0] }))
                 .is_err()
         );
-        // Null puts it back; a card place puts every card back.
+        // Sizes are each screen's too, and only ones that can be drawn.
+        s.apply_display_patch("side", &serde_json::json!({ "clockSize": 180 }))
+            .unwrap();
+        s.apply_display_patch("main", &serde_json::json!({ "cardSize": 300 }))
+            .unwrap();
+        assert!(
+            s.apply_display_patch("main", &serde_json::json!({ "cardSize": 9000 }))
+                .is_err()
+        );
+        assert_eq!(s.wall_settings("side").clock_size, Some(180));
+        assert_eq!(s.wall_settings("main").clock_size, None);
+        assert_eq!(s.wall_settings("main").card_size, Some(300));
+        let read: Settings = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+        assert_eq!(read, s);
+        s.apply_display_patch("side", &serde_json::json!({ "clockSize": null }))
+            .unwrap();
+        assert_eq!(s.wall_settings("side").clock_size, None);
+        // Null puts it back; a card place puts every card back, size and all
+        // staying as it was.
         s.apply_display_patch("side", &serde_json::json!({ "clockAt": null }))
             .unwrap();
         assert_eq!(s.wall_settings("side").clock_at, None);

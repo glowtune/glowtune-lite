@@ -94,6 +94,8 @@ pub(crate) struct Layer {
 /// Which wallpaper.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
+    /// No wall at all: fully see-through.
+    None,
     /// Album art, moving (the default "art" wall).
     Art,
     /// The cover, still, centred.
@@ -708,6 +710,15 @@ impl Wall {
         let vmin = vw.min(vh);
         let [c1, c2, _] = spec.palette;
         let base = mix(c1, 0.16, Rgba::rgb([6, 5, 11]));
+        if spec.kind == Kind::None {
+            return Ok(Self {
+                base: base.with_alpha(0.0),
+                art: Vec::new(),
+                fields: Vec::new(),
+                veil: None,
+                shader: None,
+            });
+        }
         let dev = |v: f32| (v * k).round().max(1.0) as u32;
         let (sw, sh) = (dev(cw), dev(ch));
 
@@ -907,7 +918,7 @@ impl Wall {
                 }
                 art.extend(layers);
             }
-            (_, None) => {}
+            (Kind::None, _) | (_, None) => {}
         }
         let _ = vmin;
         if spec.kind == Kind::Art {

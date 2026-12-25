@@ -1,6 +1,7 @@
 //! The clock and the album art card in the Move lyrics editor: a box over each
-//! that can be dragged anywhere on its screen. Dropping it saves the place on
-//! that screen; a double click puts the thing back where it usually is.
+//! that can be dragged anywhere on its screen, or pulled by a corner to make it
+//! bigger or smaller (the mouse wheel and the + and - keys do too). The place
+//! and size are saved for that screen; a double click puts both back.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -9,11 +10,13 @@ use native_ui::SceneBox;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
 use crate::Lite;
 use crate::lyrics_move::{self, client, fill, label, px, window_box};
+use crate::settings::Settings;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Thing {
@@ -30,6 +33,14 @@ impl Thing {
         }
     }
 
+    /// The setting holding its size.
+    fn size_key(self) -> &'static str {
+        match self {
+            Self::Clock => "clockSize",
+            Self::Card => "cardSize",
+        }
+    }
+
     fn words(self) -> &'static str {
         match self {
             Self::Clock => "Clock · drag",
@@ -37,6 +48,9 @@ impl Thing {
         }
     }
 }
+
+/// A corner of a box: (is it on the left, is it at the top).
+type Corner = (bool, bool);
 
 /// Where a box should be: desktop px.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +60,8 @@ struct Wanted {
     /// The screen it lives on, and that screen's settings.
     screen: SceneBox,
     id: String,
+    /// How wide it is at its usual size, to read a size off a box.
+    full: i32,
 }
 
 #[derive(Clone)]
@@ -54,6 +70,8 @@ struct Handle {
     at: Wanted,
     /// Where a drag started.
     start: Option<[i32; 4]>,
+    /// The corner being pulled.
+    pull: Option<Corner>,
 }
 
 struct Editing {
@@ -92,6 +110,96 @@ fn kept_on(screen: SceneBox, [x, y, w, h]: [i32; 4]) -> [i32; 4] {
     ]
 }
 
+/// The box after pulling a corner to `to`: the opposite corner stays, the
+/// shape stays, and it stays on its screen and within the sizes allowed.
+fn pulled(
+    screen: SceneBox,
+    [x, y, w, h]: [i32; 4],
+    (left, top): Corner,
+    to: (i32, i32),
+    full: i32,
+) -> [i32; 4] {
+    let fixed = (if left { x + w } else { x }, if top { y + h } else { y });
+    let room = (
+        if left {
+            fixed.0 - screen.x
+        } else {
+            screen.x + screen.width as i32 - fixed.0
+        },
+        if top {
+            fixed.1 - screen.y
+        } else {
+            screen.y + screen.height as i32 - fixed.1
+        },
+    );
+    let want = (
+        if left { fixed.0 - to.0 } else { to.0 - fixed.0 },
+        if top { fixed.1 - to.1 } else { to.1 - fixed.1 },
+    );
+    let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+    let (least, most) = bounds(screen, (w, h), full);
+    let f = ((want.0 as f32 / w + want.1 as f32 / h) / 2.0)
+        .min(most.min(room.0 as f32 / w).min(room.1 as f32 / h))
+        .max(least);
+    let (w, h) = ((w * f).round() as i32, (h * f).round() as i32);
+    [
+        if left { fixed.0 - w } else { fixed.0 },
+        if top { fixed.1 - h } else { fixed.1 },
+        w,
+        h,
+    ]
+}
+
+/// How many times a box of this shape may shrink or grow.
+fn bounds(screen: SceneBox, (w, h): (f32, f32), full: i32) -> (f32, f32) {
+    let per = |size: u16| full.max(1) as f32 * f32::from(size) / 100.0 / w;
+    let least = per(*native_ui::SIZES.start());
+    // The usual size is always allowed, as it is drawn, however wide it is.
+    let most = per(*native_ui::SIZES.end())
+        .min(screen.width as f32 * 0.9 / w)
+        .min(screen.height as f32 * 0.9 / h)
+        .max(per(native_ui::USUAL_SIZE));
+    (least, most.max(least))
+}
+
+/// The box `step` bigger or smaller about its middle.
+fn grown(screen: SceneBox, [x, y, w, h]: [i32; 4], step: f32, full: i32) -> [i32; 4] {
+    let size = (w.max(1) as f32, h.max(1) as f32);
+    let (least, most) = bounds(screen, size, full);
+    // A wheel step is a step of the usual size, not of the size it has now.
+    let f = (1.0 + step * full.max(1) as f32 / size.0)
+        .min(most)
+        .max(least);
+    let (nw, nh) = ((size.0 * f).round() as i32, (size.1 * f).round() as i32);
+    kept_on(screen, [x + (w - nw) / 2, y + (h - nh) / 2, nw, nh])
+}
+
+/// The size a screen really draws the clock or card at when asked for `size`.
+pub(crate) fn drawn_size(screen: SceneBox, wall: &Settings, key: &str, size: u16) -> u16 {
+    let width = |size| {
+        if key == Thing::Clock.size_key() {
+            let style = crate::time::clock_style(&wall.wall_clock)?;
+            Some(native_ui::clock_area(screen, style, None, size)[2])
+        } else {
+            let look = crate::show::art_look(&wall.art_card)?;
+            let spot = crate::show::card_spot(&wall.card_place);
+            Some(native_ui::card_area(screen, look, spot, None, size)[2])
+        }
+    };
+    match (width(size), width(native_ui::USUAL_SIZE)) {
+        (Some(at), Some(usual)) if size > native_ui::USUAL_SIZE => {
+            size.min(percent(at.round() as i32, usual.round() as i32))
+        }
+        _ => size,
+    }
+}
+
+/// The size to save for a box this wide, in per cent.
+fn percent(width: i32, full: i32) -> u16 {
+    let size = (f64::from(width) * 100.0 / f64::from(full.max(1))).round();
+    (size as u16).clamp(*native_ui::SIZES.start(), *native_ui::SIZES.end())
+}
+
 /// The boxes the screen being edited should have now.
 fn wanted(lite: &Lite) -> Vec<Wanted> {
     let target = lyrics_move::target();
@@ -111,23 +219,27 @@ fn wanted(lite: &Lite) -> Vec<Wanted> {
     }
     let wall = settings.wall_settings(&display.id);
     let screen = display.scene_box();
+    let usual = native_ui::USUAL_SIZE;
     let clock = crate::time::clock_style(&wall.wall_clock).map(|style| {
-        let area = native_ui::clock_area(screen, style, wall.clock_at);
-        (Thing::Clock, area)
+        let area = |size| native_ui::clock_area(screen, style, wall.clock_at, size);
+        let size = wall.clock_size.unwrap_or(usual);
+        (Thing::Clock, area(size), area(usual))
     });
     let card = crate::show::art_look(&wall.art_card).map(|look| {
         let spot = crate::show::card_spot(&wall.card_place);
-        let area = native_ui::card_area(screen, look, spot, wall.card_at);
-        (Thing::Card, area)
+        let area = |size| native_ui::card_area(screen, look, spot, wall.card_at, size);
+        let size = wall.card_size.unwrap_or(usual);
+        (Thing::Card, area(size), area(usual))
     });
     [clock, card]
         .into_iter()
         .flatten()
-        .map(|(thing, area)| Wanted {
+        .map(|(thing, area, full)| Wanted {
             thing,
             rect: on_desktop(screen, area),
             screen,
             id: display.id.clone(),
+            full: (full[2].round() as i32).max(1),
         })
         .collect()
 }
@@ -161,6 +273,7 @@ pub(crate) fn sync(frame: HWND, lite: &Arc<Lite>) {
                         hwnd: hwnd.0 as isize,
                         at,
                         start: None,
+                        pull: None,
                     };
                     fresh.push(handle.clone());
                     handles.push(handle);
@@ -177,7 +290,7 @@ pub(crate) fn sync(frame: HWND, lite: &Arc<Lite>) {
         });
     });
     for handle in old {
-        let _ = unsafe { DestroyWindow(handle_window(handle.hwnd)) };
+        destroy(&handle);
     }
     for handle in fresh {
         place(&handle);
@@ -189,8 +302,16 @@ pub(crate) fn close() {
         return;
     };
     for handle in editing.handles {
-        let _ = unsafe { DestroyWindow(handle_window(handle.hwnd)) };
+        destroy(&handle);
     }
+}
+
+fn destroy(handle: &Handle) {
+    // A box taken away while being pulled never gets to say it stopped.
+    if handle.pull.is_some() {
+        crate::quick::set_moving(false);
+    }
+    let _ = unsafe { DestroyWindow(handle_window(handle.hwnd)) };
 }
 
 fn create(frame: HWND, at: &Wanted) -> windows::core::Result<HWND> {
@@ -283,6 +404,18 @@ fn paint(hwnd: HWND, thing: Thing) -> windows::core::Result<()> {
                 bottom: px(hwnd, 24).min(r.bottom),
             };
             fill(hdc, chip, 0x2c1f21, false);
+            // The corners to pull.
+            let grip = px(hwnd, 10).min(r.right / 3).min(r.bottom / 3);
+            for (left, top) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let (x, y) = (left * (r.right - grip), top * (r.bottom - grip));
+                let square = RECT {
+                    left: x,
+                    top: y,
+                    right: x + grip,
+                    bottom: y + grip,
+                };
+                fill(hdc, square, 0xecdaff, false);
+            }
             SetBkMode(hdc, TRANSPARENT);
             SetTextColor(hdc, COLORREF(0xddd4ea));
             label(
@@ -360,11 +493,13 @@ fn set_start(hwnd: HWND, start: Option<[i32; 4]>) {
     });
 }
 
-/// Saves a place for this screen (`None`: back to the usual one) and moves
-/// the box to where the thing now is.
-fn save(lite: &Arc<Lite>, frame: HWND, handle: &Handle, spot: Option<[u16; 2]>) {
-    let mut patch = serde_json::Map::new();
-    patch.insert(handle.at.thing.key().into(), serde_json::json!(spot));
+/// Saves this screen's place or size (null: back to the usual) and moves the
+/// box to where the thing now is.
+fn save(lite: &Arc<Lite>, frame: HWND, handle: &Handle, fields: Vec<(&str, serde_json::Value)>) {
+    let patch: serde_json::Map<String, serde_json::Value> = fields
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value))
+        .collect();
     let patch = serde_json::Value::Object(patch);
     if let Err(error) = lite.change_settings_with_save(
         |settings| settings.apply_display_patch(&handle.at.id, &patch),
@@ -393,20 +528,115 @@ fn dropped(hwnd: HWND) {
     if handle.start.is_none_or(|start| start == now) {
         return;
     }
-    let screen = handle.at.screen;
-    let [x, y, w, h] = kept_on(screen, now);
+    let spot = spot_at(handle.at.screen, now);
+    save(&lite, frame, &handle, vec![(handle.at.thing.key(), spot)]);
+}
+
+/// The place to save for a box on the desktop.
+fn spot_at(screen: SceneBox, rect: [i32; 4]) -> serde_json::Value {
+    let [x, y, w, h] = kept_on(screen, rect);
     let area = [
         (x - screen.x) as f32,
         (y - screen.y) as f32,
         w as f32,
         h as f32,
     ];
-    save(
-        &lite,
-        frame,
-        &handle,
-        Some(native_ui::spot_of(screen, area)),
-    );
+    serde_json::json!(native_ui::spot_of(screen, area))
+}
+
+/// Saves the size and place a box was left with.
+fn resized(lite: &Arc<Lite>, frame: HWND, handle: &Handle, rect: [i32; 4]) {
+    let thing = handle.at.thing;
+    let fields = vec![
+        (thing.key(), spot_at(handle.at.screen, rect)),
+        (
+            thing.size_key(),
+            serde_json::json!(percent(rect[2], handle.at.full)),
+        ),
+    ];
+    save(lite, frame, handle, fields);
+}
+
+/// Puts a box somewhere and redraws it at that size.
+fn move_box(hwnd: HWND, [x, y, w, h]: [i32; 4], thing: Thing) {
+    let _ = unsafe { SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE) };
+    if let Err(error) = paint(hwnd, thing) {
+        tracing::warn!("drag box: {error}");
+    }
+}
+
+/// A step bigger or smaller (the wheel, or + and -).
+fn step(hwnd: HWND, step: f32) {
+    let Some((lite, frame, handle)) = find(hwnd) else {
+        return;
+    };
+    let Some(now) = window_box(hwnd) else {
+        return;
+    };
+    let next = grown(handle.at.screen, now, step, handle.at.full);
+    if next != now {
+        move_box(hwnd, next, handle.at.thing);
+        resized(&lite, frame, &handle, next);
+    }
+}
+
+/// The corner under a point of the box, if it is on one.
+fn corner_at(hwnd: HWND, (x, y): (i32, i32)) -> Option<Corner> {
+    let r = client(hwnd);
+    let reach = px(hwnd, 18).min(r.right / 3).min(r.bottom / 3);
+    let near = |at: i32, length: i32| {
+        if at < reach {
+            Some(true)
+        } else if at >= length - reach {
+            Some(false)
+        } else {
+            None
+        }
+    };
+    Some((near(x, r.right)?, near(y, r.bottom)?))
+}
+
+fn pointer() -> Option<(i32, i32)> {
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p) }.ok()?;
+    Some((p.x, p.y))
+}
+
+/// The pointer in the box's own coordinates.
+fn pointer_in(hwnd: HWND) -> Option<(i32, i32)> {
+    let (x, y) = pointer()?;
+    let [left, top, ..] = window_box(hwnd)?;
+    Some((x - left, y - top))
+}
+
+fn set_pull(hwnd: HWND, pull: Option<Corner>) {
+    EDITING.with_borrow_mut(|editing| {
+        if let Some(handle) = editing
+            .as_mut()
+            .and_then(|e| e.handles.iter_mut().find(|h| h.hwnd == hwnd.0 as isize))
+        {
+            handle.pull = pull;
+        }
+    });
+}
+
+/// The end of a corner pull: kept, or (the mouse taken away) undone.
+fn let_go(hwnd: HWND, keep: bool) {
+    let Some((lite, frame, handle)) = find(hwnd) else {
+        return;
+    };
+    if handle.pull.is_none() {
+        return;
+    }
+    // Cleared first: releasing the mouse calls back in here.
+    set_pull(hwnd, None);
+    set_start(hwnd, None);
+    let _ = unsafe { ReleaseCapture() };
+    crate::quick::set_moving(false);
+    match window_box(hwnd) {
+        Some(now) if keep && handle.start != Some(now) => resized(&lite, frame, &handle, now),
+        _ => place(&handle),
+    }
 }
 
 /// An arrow key: a few pixels that way.
@@ -432,12 +662,52 @@ fn nudge(hwnd: HWND, dx: i32, dy: i32) {
 
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
-        WM_NCHITTEST => return LRESULT(HTCAPTION as isize),
+        // The corners are ours to pull; Windows drags the rest.
+        WM_NCHITTEST => {
+            let corner = pointer_in(hwnd).and_then(|p| corner_at(hwnd, p));
+            let part = if corner.is_some() {
+                HTCLIENT
+            } else {
+                HTCAPTION
+            };
+            return LRESULT(part as isize);
+        }
         WM_SETCURSOR => {
-            if let Ok(cursor) = unsafe { LoadCursorW(None, IDC_SIZEALL) } {
+            let shape = match pointer_in(hwnd).and_then(|p| corner_at(hwnd, p)) {
+                Some((left, top)) if left == top => IDC_SIZENWSE,
+                Some(_) => IDC_SIZENESW,
+                None => IDC_SIZEALL,
+            };
+            if let Ok(cursor) = unsafe { LoadCursorW(None, shape) } {
                 unsafe { SetCursor(Some(cursor)) };
                 return LRESULT(1);
             }
+        }
+        WM_LBUTTONDOWN => {
+            if let Some(corner) = pointer_in(hwnd).and_then(|p| corner_at(hwnd, p)) {
+                set_start(hwnd, window_box(hwnd));
+                set_pull(hwnd, Some(corner));
+                unsafe { SetCapture(hwnd) };
+                crate::quick::set_moving(true);
+            }
+        }
+        WM_MOUSEMOVE => {
+            if let Some((.., handle)) = find(hwnd)
+                && let (Some(corner), Some(start), Some(to)) =
+                    (handle.pull, handle.start, pointer())
+            {
+                let next = pulled(handle.at.screen, start, corner, to, handle.at.full);
+                if window_box(hwnd) != Some(next) {
+                    move_box(hwnd, next, handle.at.thing);
+                }
+            }
+        }
+        WM_LBUTTONUP => let_go(hwnd, true),
+        WM_CAPTURECHANGED => let_go(hwnd, false),
+        WM_MOUSEWHEEL => {
+            // The high word: up is bigger.
+            let turned = (wp.0 >> 16) as u16 as i16;
+            step(hwnd, 0.05 * f32::from(turned.signum()));
         }
         WM_ENTERSIZEMOVE => {
             set_start(hwnd, window_box(hwnd));
@@ -466,10 +736,25 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
         }
         WM_NCLBUTTONDBLCLK => {
             if let Some((lite, frame, handle)) = find(hwnd) {
-                save(&lite, frame, &handle, None);
+                let thing = handle.at.thing;
+                let null = serde_json::Value::Null;
+                save(
+                    &lite,
+                    frame,
+                    &handle,
+                    vec![(thing.key(), null.clone()), (thing.size_key(), null)],
+                );
             }
         }
         WM_KEYDOWN => {
+            // While a corner is held, Escape gives the pull up and no other
+            // key does anything.
+            if find(hwnd).is_some_and(|(.., handle)| handle.pull.is_some()) {
+                if wp.0 == 0x1B {
+                    let_go(hwnd, false);
+                }
+                return LRESULT(0);
+            }
             let frame = find(hwnd).map(|(_, frame, _)| frame);
             match (wp.0, frame) {
                 // Enter and Escape close the editor, keeping what was placed.
@@ -479,6 +764,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPAR
                 (0x26, _) => nudge(hwnd, 0, -1),
                 (0x27, _) => nudge(hwnd, 1, 0),
                 (0x28, _) => nudge(hwnd, 0, 1),
+                // + and -, on the main keys or the number pad.
+                (0xBB | 0x6B, _) => step(hwnd, 0.05),
+                (0xBD | 0x6D, _) => step(hwnd, -0.05),
                 _ => {}
             }
         }
@@ -515,5 +803,42 @@ mod tests {
             [-1920, 0, 300, 200]
         );
         assert_eq!(kept_on(screen, [50, 2000, 300, 200]), [-300, 880, 300, 200]);
+    }
+
+    #[test]
+    fn a_corner_pull_keeps_the_shape_and_the_other_corner() {
+        let screen = SceneBox {
+            x: -1920,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale: 1.0,
+        };
+        let start = [-1800, 100, 300, 200];
+        // Bottom right, to half as big again.
+        let bigger = pulled(screen, start, (false, false), (-1350, 400), 300);
+        assert_eq!(bigger, [-1800, 100, 450, 300]);
+        assert_eq!(percent(bigger[2], 300), 150);
+        // Top left: the bottom right corner stays at (-1500, 300).
+        let smaller = pulled(screen, start, (true, true), (-1650, 200), 300);
+        assert_eq!(smaller, [-1650, 200, 150, 100]);
+        // Never under half, over three times, or past the screen.
+        assert_eq!(
+            pulled(screen, start, (false, false), (-1800, 100), 300)[2],
+            150
+        );
+        assert_eq!(
+            pulled(screen, start, (false, false), (5000, 5000), 100)[2],
+            300
+        );
+        let edge = pulled(screen, start, (true, false), (-9000, 5000), 300);
+        assert_eq!(edge, [-1920, 100, 420, 280]);
+        // A thing already wider than 90 % of its screen never shrinks on +.
+        let wide = [-1900, 100, 1800, 200];
+        assert_eq!(grown(screen, wide, 0.05, 1800), wide);
+        assert!(grown(screen, wide, -0.05, 1800)[2] < 1800);
+        // A wheel step is 5 % of the usual size, about the middle.
+        assert_eq!(grown(screen, start, 0.05, 300), [-1807, 95, 315, 210]);
+        assert_eq!(grown(screen, start, -9.0, 300)[2], 150);
     }
 }

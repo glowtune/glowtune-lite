@@ -13,12 +13,17 @@ use crate::gpu::{self, Gpu};
 use crate::{ClockStyle, SceneBox, SceneClock, spot};
 
 /// The part of the screen the clock is seen in, device px.
-pub(crate) fn area(place: SceneBox, style: ClockStyle, at: Option<[u16; 2]>) -> [f32; 4] {
+pub(crate) fn area(
+    place: SceneBox,
+    style: ClockStyle,
+    at: Option<[u16; 2]>,
+    size: u16,
+) -> [f32; 4] {
     let [x, y, w, h] = match style {
         ClockStyle::Flip | ClockStyle::Dial | ClockStyle::Ring => {
-            super::clock_looks::seen(place, style)
+            super::clock_looks::seen(place, style, size)
         }
-        _ => Layout::new(place, style).seen(place),
+        _ => Layout::new(place, style, size).seen(place),
     };
     let (x, y) = at.map_or((x, y), |at| spot::placed(place, (w, h), at));
     [x, y, w, h]
@@ -33,6 +38,8 @@ pub(super) struct Painter {
 }
 
 struct Layout {
+    /// How much bigger than usual (1 = usual).
+    k: f32,
     left: f32,
     top: f32,
     width: u32,
@@ -66,24 +73,36 @@ impl Layout {
         (2.4 * self.face / 360.0).max(1.25)
     }
 
-    fn new(place: SceneBox, style: ClockStyle) -> Self {
+    fn new(place: SceneBox, style: ClockStyle, size: u16) -> Self {
+        let usual = Self::at(place, style, 1.0);
+        let [_, _, w, h] = usual.seen(place);
+        let k = spot::factor(place, (w, h), size);
+        if k == 1.0 {
+            usual
+        } else {
+            Self::at(place, style, k)
+        }
+    }
+
+    fn at(place: SceneBox, style: ClockStyle, k: f32) -> Self {
         let scale = place.scale;
         let (w, h) = (place.width as f32, place.height as f32);
-        let face = match style {
+        let face = k * match style {
             ClockStyle::Minimal => (h * 0.15).clamp(90.0 * scale, 230.0 * scale),
             _ => (h * 0.25).clamp(120.0 * scale, 380.0 * scale),
         };
-        let date = (w * 0.0115).clamp(14.0 * scale, 22.0 * scale);
-        let suffix = (w * 0.0095).clamp(12.0 * scale, 18.0 * scale);
+        let date = k * (w * 0.0115).clamp(14.0 * scale, 22.0 * scale);
+        let suffix = k * (w * 0.0095).clamp(12.0 * scale, 18.0 * scale);
         let date_y = h * 0.05;
-        let face_y = date_y + date * 1.2 - h * 0.012;
+        let face_y = date_y + date * 1.2 - h * 0.012 * k;
         let suffix_y = face_y + face + suffix * 0.35;
-        let width = (face * 3.0 + 96.0 * scale).ceil().min(w);
+        let width = (face * 3.0 + 96.0 * scale * k).ceil().min(w);
         Self {
+            k,
             left: ((w - width) * 0.5).floor(),
             top: 0.0,
             width: width.max(1.0) as u32,
-            height: (suffix_y + suffix * 1.4 + 3.0 * scale)
+            height: (suffix_y + suffix * 1.4 + 3.0 * scale * k)
                 .ceil()
                 .clamp(1.0, h.max(1.0)) as u32,
             face,
@@ -130,7 +149,7 @@ impl Painter {
         place: SceneBox,
         palette: [[u8; 3]; 3],
     ) -> Result<Layer> {
-        let mut l = Layout::new(place, clock.style);
+        let mut l = Layout::new(place, clock.style, clock.size);
         if let Some(at) = clock.at {
             let [x, y, w, h] = l.seen(place);
             let (nx, ny) = spot::placed(place, (w, h), at);
@@ -187,13 +206,14 @@ impl Painter {
             let black_shadow = shadow(
                 ctx,
                 &face,
-                if minimal { 12.0 } else { 15.0 } * place.scale,
+                if minimal { 12.0 } else { 15.0 } * place.scale * l.k,
                 black.with_alpha(if minimal { 0.45 } else { 0.35 }),
             )?;
             let glow = if minimal {
                 None
             } else {
-                Some(shadow(ctx, &face, 9.0 * place.scale, a.with_alpha(0.55))?)
+                let blur = 9.0 * place.scale * l.k;
+                Some(shadow(ctx, &face, blur, a.with_alpha(0.55))?)
             };
 
             ctx.SetTarget(&bitmap);
@@ -206,7 +226,7 @@ impl Painter {
                 paint_image(
                     ctx,
                     &black_shadow,
-                    if minimal { 4.0 } else { 6.0 } * place.scale,
+                    if minimal { 4.0 } else { 6.0 } * place.scale * l.k,
                 );
                 paint_image(ctx, &face.cast()?, 0.0);
                 self.label(ctx, &clock.date, l.width, l.date_y, (l.date, 560), 0.72)?;
@@ -454,9 +474,9 @@ mod tests {
             height: 900,
             scale: 1.0,
         };
-        let outline = Layout::new(place, ClockStyle::Outline);
-        let solid = Layout::new(place, ClockStyle::Solid);
-        let minimal = Layout::new(place, ClockStyle::Minimal);
+        let outline = Layout::new(place, ClockStyle::Outline, 100);
+        let solid = Layout::new(place, ClockStyle::Solid, 100);
+        let minimal = Layout::new(place, ClockStyle::Minimal, 100);
         assert_eq!(outline.face, 225.0);
         assert_eq!(outline.face, solid.face);
         assert_eq!(minimal.face, 135.0);

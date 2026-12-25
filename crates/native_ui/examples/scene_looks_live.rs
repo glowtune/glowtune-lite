@@ -107,6 +107,7 @@ fn main() {
                 date: "Sunday, December 20".into(),
                 live: Default::default(),
                 at: None,
+                size: 100,
             }),
             palette: [[0xc9, 0x6a, 0x3f], [0x3f, 0x8f, 0xd6], [0xff, 0x9f, 0xc8]],
             art: Some(art.clone()),
@@ -196,6 +197,7 @@ fn multiscreen(art: Arc<[u8]>) {
                             date: "Sunday, December 20".into(),
                             live: Default::default(),
                             at: None,
+                            size: 100,
                         }),
                         place: SceneBox {
                             x: -32000 + 1920 * i as i32,

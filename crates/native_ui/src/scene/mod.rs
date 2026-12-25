@@ -101,6 +101,7 @@ impl Painter {
         let p = s.place;
         let spec = wall::Spec {
             kind: match s.wallpaper {
+                SceneWallpaper::None => wall::Kind::None,
                 SceneWallpaper::Art => wall::Kind::Art,
                 SceneWallpaper::Cover => wall::Kind::Cover,
                 SceneWallpaper::Silk => wall::Kind::Shader(shader::Look::Silk),

@@ -95,6 +95,9 @@ fn wallpaper(
     palette: [[u8; 3]; 3],
     (w, h): (u32, u32),
 ) -> Result<Vec<u8>> {
+    if wallpaper == SceneWallpaper::None {
+        return own_desktop(painter, (w, h));
+    }
     let state = SceneState {
         shown: true,
         frozen: false,
@@ -149,6 +152,50 @@ fn wallpaper(
     })
 }
 
+/// "None": a plain desktop picture, standing for the user's own wallpaper
+/// (Glowtune's `.wall.none`: a sky over two hills).
+fn own_desktop(painter: &Painter, (w, h): (u32, u32)) -> Result<Vec<u8>> {
+    let (fw, fh) = (w as f32, h as f32);
+    picture(painter, (w, h), |ctx| unsafe {
+        let whole = D2D_RECT_F {
+            left: 0.0,
+            top: 0.0,
+            right: fw,
+            bottom: fh,
+        };
+        let sky = super::clock::gradient(
+            ctx,
+            D2D_RECT_F {
+                bottom: fh * 0.75,
+                ..whole
+            },
+            false,
+            Rgba::rgb([0x5b, 0x7f, 0xa3]),
+            Rgba::rgb([0xc3, 0xcf, 0xd2]),
+        )?;
+        ctx.FillRectangle(&whole, &sky);
+        // Back hill first: centre and radii as parts of the picture.
+        for (x, y, rx, ry, colour) in [
+            (0.95, 1.25, 0.66, 0.42, [0x6d, 0x8a, 0x78]),
+            (0.20, 1.18, 0.72, 0.36, [0x4f, 0x6f, 0x63]),
+        ] {
+            let brush = ctx.CreateSolidColorBrush(&super::wall::d2d(Rgba::rgb(colour)), None)?;
+            ctx.FillEllipse(
+                &D2D1_ELLIPSE {
+                    point: windows_numerics::Vector2 {
+                        X: x * fw,
+                        Y: y * fh,
+                    },
+                    radiusX: rx * fw,
+                    radiusY: ry * fh,
+                },
+                &brush,
+            );
+        }
+        Ok(())
+    })
+}
+
 /// The card alone in the middle of the picture, without its caption.
 fn card_picture(
     painter: &Painter,
@@ -171,6 +218,7 @@ fn card_picture(
         look,
         place: CardPlace::Left,
         at: None,
+        size: crate::USUAL_SIZE,
         title: " ".into(),
         artist: " ".into(),
         art: art.clone(),

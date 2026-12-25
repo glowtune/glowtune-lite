@@ -228,3 +228,186 @@ pub(crate) fn current() -> Option<isize> {
         h => Some(h),
     }
 }
+
+/// Windows itself decides whether a window inside another is blended, so this
+/// is checked on real windows: the scene window inside a red one of our own,
+/// read back with `PrintWindow` (our window only, never the screen).
+///
+/// Ignored: it opens windows, and the test exe needs `lite/app.manifest` next
+/// to it (`<exe name>.manifest`), as the app has.
+#[cfg(test)]
+mod see_through_tests {
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::Graphics::Gdi::*;
+
+    use super::*;
+    use crate::color::Rgba;
+    use crate::wallpaper_layer::see_through;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn PrintWindow(hwnd: HWND, hdc: HDC, flags: u32) -> windows::core::BOOL;
+    }
+
+    extern "system" fn plain(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+    }
+
+    fn pump() {
+        let until = Instant::now() + Duration::from_millis(350);
+        while Instant::now() < until {
+            unsafe {
+                let mut m = MSG::default();
+                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&m);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// The colour in the middle of the red window, child and all.
+    fn seen(parent: HWND) -> [u8; 3] {
+        unsafe {
+            let screen = GetDC(None);
+            let dc = CreateCompatibleDC(Some(screen));
+            let bitmap = CreateCompatibleBitmap(screen, 200, 200);
+            let old = SelectObject(dc, bitmap.into());
+            // 2 = PW_RENDERFULLCONTENT
+            assert!(PrintWindow(parent, dc, 2).as_bool());
+            let c = GetPixel(dc, 100, 100).0;
+            SelectObject(dc, old);
+            let _ = DeleteObject(bitmap.into());
+            let _ = DeleteDC(dc);
+            ReleaseDC(None, screen);
+            [c as u8, (c >> 8) as u8, (c >> 16) as u8]
+        }
+    }
+
+    #[test]
+    #[ignore = "opens windows of its own and needs a manifest next to the test exe"]
+    fn a_scene_window_shows_what_is_behind_it() {
+        unsafe {
+            let painter = crate::scene::Painter::new().expect("painter");
+            let instance = GetModuleHandleW(None).unwrap();
+            let class = w!("GlowtuneSeeThroughTest");
+            let wc = WNDCLASSEXW {
+                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(plain),
+                hInstance: instance.into(),
+                lpszClassName: class,
+                hbrBackground: CreateSolidBrush(COLORREF(0x0000_00ff)),
+                ..Default::default()
+            };
+            RegisterClassExW(&wc);
+            let parent = CreateWindowExW(
+                // As the desktop (Progman) on Windows 11 24H2.
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
+                class,
+                w!("see-through test"),
+                WS_POPUP | WS_CLIPCHILDREN,
+                40,
+                40,
+                200,
+                200,
+                None,
+                None,
+                Some(instance.into()),
+                None,
+            )
+            .unwrap();
+            // Behind every other window, so it is out of the way.
+            let _ = SetWindowPos(
+                parent,
+                Some(HWND_BOTTOM),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            );
+            // Windows' wallpaper (a red WorkerW) with a wallpaper app's
+            // own window inside it (blue), as Wallpaper Engine sits.
+            let worker = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                class,
+                w!("wallpaper"),
+                WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
+                0,
+                0,
+                200,
+                200,
+                Some(parent),
+                None,
+                Some(instance.into()),
+                None,
+            )
+            .unwrap();
+            pump();
+            println!("the wallpaper alone: {:?}", seen(parent));
+            let app = make(&painter.gpu.d3d, false).expect("app window");
+            SetWindowLongPtrW(app.hwnd, GWL_STYLE, (WS_CHILD | WS_CLIPSIBLINGS).0 as isize);
+            SetParent(app.hwnd, Some(worker)).expect("parent");
+            see_through(app.hwnd);
+            let _ = SetWindowPos(
+                app.hwnd,
+                Some(HWND_TOP),
+                0,
+                0,
+                200,
+                200,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+            let blue = crate::scene::wall::solid(
+                &app.dcomp,
+                &painter.gpu.ctx,
+                Rgba::rgb([0, 0, 255]),
+                200,
+                200,
+            )
+            .expect("colour");
+            app.root
+                .AddVisual(&blue, true, None::<&IDCompositionVisual>)
+                .unwrap();
+            app.dcomp.Commit().unwrap();
+            pump();
+            println!("with the wallpaper app: {:?}", seen(parent));
+
+            // As the wallpaper layer takes it: a child of another window, made
+            // see-through before it is shown, then opaque and empty in turns.
+            // (Layered only once it goes empty, it showed black instead.)
+            let w = make(&painter.gpu.d3d, false).expect("scene window");
+            SetWindowLongPtrW(w.hwnd, GWL_STYLE, WS_CHILD.0 as isize);
+            SetParent(w.hwnd, Some(parent)).expect("parent");
+            see_through(w.hwnd);
+            let _ = SetWindowPos(
+                w.hwnd,
+                Some(HWND_TOP),
+                0,
+                0,
+                200,
+                200,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+            let green = Rgba::rgb([0, 255, 0]);
+            let mut got = Vec::new();
+            for colour in [green, green.with_alpha(0.0)].repeat(3) {
+                let v = crate::scene::wall::solid(&w.dcomp, &painter.gpu.ctx, colour, 200, 200)
+                    .expect("colour");
+                w.root.RemoveAllVisuals().unwrap();
+                w.root
+                    .AddVisual(&v, true, None::<&IDCompositionVisual>)
+                    .unwrap();
+                w.dcomp.Commit().unwrap();
+                pump();
+                got.push(seen(parent));
+            }
+            drop(w);
+            println!("opaque and empty in turns: {got:?}");
+            let _ = DestroyWindow(parent);
+            let want = [[0, 255, 0], [0, 0, 255]].repeat(3);
+            assert_eq!(got, want);
+        }
+    }
+}

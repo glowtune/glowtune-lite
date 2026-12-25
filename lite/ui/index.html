@@ -55,6 +55,14 @@
   .screens { display: flex; align-items: flex-end; justify-content: center; gap: 12px; width: 100%; max-width: 500px; margin: 0 auto; }
   .screen { position: relative; min-width: 0; max-width: 320px;border-radius: 9px; overflow: hidden; border: 2px solid var(--line); background: #000; }
   .screen[aria-pressed="true"] { border-color: var(--album); }
+  .screenCol { display: grid; justify-items: center; gap: 7px; min-width: 0; max-width: 320px; }
+  .screenCol .screen { width: 100%; }
+  /* Many screens wrap into rows of small pictures. */
+  .screens.many { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); align-items: end; gap: 10px; }
+  .screens.many .screen b { font-size: 11px; }
+  .sw { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 10px 0 6px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--soft); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+  .sw i { width: 12px; height: 12px; border-radius: 50%; background: currentColor; }
+  .sw[aria-checked="true"] { flex-direction: row-reverse; padding: 0 6px 0 10px; border-color: transparent; background: var(--album); color: var(--on-album); }
   .screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .screen img.words { mix-blend-mode: screen; transform: scale(.9); -webkit-mask-image: radial-gradient(closest-side, #000 80%, transparent 112%); mask-image: radial-gradient(closest-side, #000 80%, transparent 112%); }
   .screen b, .screen small { position: absolute; bottom: 5px; padding: 0 6px; border-radius: 5px; background: rgba(12, 10, 16, .78); }
@@ -260,9 +268,9 @@
         <div class="head"><h2>Wallpaper</h2><button class="switch" id="wallSwitch" role="switch" aria-label="Wallpaper on"></button></div>
         <p class="note hidden" id="wallMasterNote">The wallpaper is switched off for every screen. Turn it on here to see this look.</p>
         <div class="shuffle" data-shuffle="wallpaper"></div>
+        <p class="note hidden" id="wallOwnNote">Your own Windows wallpaper (or Wallpaper Engine) shows behind the lyrics, clock and album art.</p>
         <div id="wallLooks">
-          <div class="tiles" id="wallTiles" role="group" aria-label="Moving wallpaper"></div>
-          <div class="block" style="margin-top:16px"><h3>Still pictures</h3><div class="tiles" id="stillTiles" role="group" aria-label="Still picture"></div></div>
+          <div class="tiles" id="wallTiles" role="group" aria-label="Wallpaper"></div>
         </div>
       </section>
 
@@ -270,8 +278,12 @@
         <div class="head"><h2>Clock</h2></div>
         <div class="shuffle" data-shuffle="clock"></div>
         <div class="chips" id="clockChips" role="group" aria-label="Clock look"></div>
+        <div class="opts hidden" id="clockSizeRow">
+          <label class="lab" for="clockSize">Size</label>
+          <div class="inline"><input id="clockSize" type="range" min="50" max="300" step="5" style="flex:1"><output class="val" id="clockSizeValue" for="clockSize"></output></div>
+        </div>
         <button class="btn hidden" id="clockBack" style="align-self:flex-start">Put the clock back</button>
-        <p class="note">To put the clock anywhere, drag it on the screen in Move lyrics (Ctrl+Alt+E). Each screen keeps its own place.</p>
+        <p class="note">In Move lyrics (Ctrl+Alt+E), drag the clock anywhere, or pull a corner to resize it. Each screen keeps its own place and size.</p>
       </section>
 
       <section data-panel="glow" role="tabpanel" class="hidden">
@@ -303,10 +315,12 @@
         <div class="shuffle" data-shuffle="art"></div>
         <div class="tiles" id="artTiles" role="group" aria-label="Card look"></div>
         <div class="opts">
+          <label class="lab hidden" for="cardSize" id="cardSizeLab">Size</label>
+          <div class="inline hidden" id="cardSizeRow"><input id="cardSize" type="range" min="50" max="300" step="5" style="flex:1"><output class="val" id="cardSizeValue" for="cardSize"></output></div>
           <span class="lab">Position</span>
           <div class="seg" data-choice="cardPlace" role="group" aria-label="Card position, on every screen"></div>
-          <p class="note wide">The position is for every screen. Or drag the card anywhere in Move lyrics (Ctrl+Alt+E); each screen keeps its own place.</p>
-          <span class="lab hidden" id="cardBackLab">Dragged</span>
+          <p class="note wide">The position is for every screen. Or, in Move lyrics (Ctrl+Alt+E), drag the card anywhere and pull a corner to resize it; each screen keeps its own place and size.</p>
+          <span class="lab hidden" id="cardBackLab">Changed</span>
           <div class="inline hidden" id="cardBackRow"><button class="btn" id="cardBack">Put the album art back</button></div>
         </div>
       </section>
@@ -455,8 +469,7 @@
   const MOTIONS = ["rise", "still", "karaoke"];
   // The rest only draw on the wallpaper.
   const WALL_ONLY = new Set(["bold", "outline", "sticker", "flow", "depth", "orbit", "tags", "garden", "stack", "lens", "focus", "poster", "messages", "spark"]);
-  const WALLS = [["silk", "Silk"], ["water", "Water"], ["frost", "Frost"], ["mosaic", "Mosaic"], ["halftone", "Halftone"], ["dots", "Dots"], ["living", "Living cover"], ["aurora", "Aurora"], ["ascii", "ASCII cover"], ["caustics", "Caustics"]];
-  const STILLS = [["art", "Album art"], ["cover", "Cover"]];
+  const WALLS = [["none", "None"], ["art", "Album art"], ["cover", "Cover"], ["silk", "Silk"], ["water", "Water"], ["frost", "Frost"], ["mosaic", "Mosaic"], ["halftone", "Halftone"], ["dots", "Dots"], ["living", "Living cover"], ["aurora", "Aurora"], ["ascii", "ASCII cover"], ["caustics", "Caustics"]];
   const CARDS = [["tilt", "Tilt"], ["print", "Print"], ["vinyl", "Vinyl"], ["glow", "Glow"], ["cassette", "Cassette"], ["cd", "CD"], ["polaroid", "Polaroid"], ["stack", "Stack"]];
   const CLOCKS = [["none", "Off"], ["outline", "Outline"], ["solid", "Solid"], ["minimal", "Minimal"], ["flip", "Flip"], ["dial", "Dial"], ["ring", "Ring"]];
   const SHAPES = [["ambient", "Ambient"], ["still", "Still"], ["pulse", "Pulse"], ["orbit", "Orbit"], ["distortion", "Distortion"], ["lava", "Lava lamp"], ["comet", "Comet"], ["aurora", "Aurora"], ["bars", "Bars"], ["neon", "Neon"], ["tide", "Tide"], ["infinity", "Infinity"], ["flames", "Flames"]];
@@ -560,7 +573,7 @@
   // every new song. Each screen has its own; the glow is one for all of them.
   const SHUFFLES = {
     lyrics: { what: "style", list: () => LYRICS, boxes: ["#lyricTiles"] },
-    wallpaper: { what: "wallpaper", list: () => [...STILLS, ...WALLS], boxes: ["#wallTiles", "#stillTiles"] },
+    wallpaper: { what: "wallpaper", list: () => WALLS.filter(c => c[0] !== "none"), boxes: ["#wallTiles"] },
     clock: { what: "clock", list: () => CLOCKS.filter(c => c[0] !== "none"), boxes: ["#clockChips"] },
     light: { what: "glow shape", list: () => SHAPES, boxes: ["#shapeChips"] },
     art: { what: "card", list: () => CARDS, boxes: ["#artTiles"] },
@@ -667,10 +680,8 @@
     $("#lyricTiles").append(tile(value, text, null, `thumbs/l-${value}.png`, () => choose("lyrics", value, v =>
       saveLyrics(MOTIONS.includes(v) ? { lyricsStyle: "simple", lyricsMotion: v } : { lyricsStyle: v }))));
   }
-  for (const [box, list] of [["#wallTiles", WALLS], ["#stillTiles", STILLS]]) {
-    for (const [value, text] of list) {
-      $(box).append(tile(value, text, `w:${value}`, null, () => choose("wallpaper", value, v => saveLook({ wallBackground: v }))));
-    }
+  for (const [value, text] of WALLS) {
+    $("#wallTiles").append(tile(value, text, `w:${value}`, null, () => choose("wallpaper", value, v => saveLook({ wallBackground: v }))));
   }
   for (const [value, text] of CARDS) {
     $("#artTiles").append(tile(value, text, `c:${value}`, null, () => choose("art", value, v => saveLook({ artCard: v }))));
@@ -755,8 +766,15 @@
     else if (s.lyricsPlace === "wall") writeSettings("lyrics_layout_patch", { patch: { lyricsBox: null } });
     else writeSettings("lyrics_reset_position", {}, { lyricsBox: null });
   });
-  $("#clockBack").addEventListener("click", () => saveScreen(editedId(), { clockAt: null }));
-  $("#cardBack").addEventListener("click", () => saveScreen(editedId(), { cardAt: null }));
+  $("#clockBack").addEventListener("click", () => saveScreen(editedId(), { clockAt: null, clockSize: null }));
+  $("#cardBack").addEventListener("click", () => saveScreen(editedId(), { cardAt: null, cardSize: null }));
+  for (const key of ["clockSize", "cardSize"]) {
+    slider($("#" + key), () => {
+      const id = editedId();
+      return value => saveScreen(id, { [key]: value });
+    });
+    $("#" + key).addEventListener("input", () => { $("#" + key + "Value").textContent = $("#" + key).value + "%"; });
+  }
 
   // ── My colours ──────────────────────────────────────────────────────────
   let swatch = 0;
@@ -839,6 +857,7 @@
 
   function buildScreens() {
     const sorted = [...displays].sort((a, b) => a.area[0] - b.area[0]);
+    $("#screens").classList.toggle("many", displays.length > 4);
     $("#screens").replaceChildren(...sorted.map(display => {
       const [, , width, height] = display.area;
       const button = document.createElement("button");
@@ -846,7 +865,6 @@
       button.className = "screen";
       button.dataset.id = display.id;
       button.title = display.name;
-      button.style.flex = `${width} 1 0`;
       button.style.aspectRatio = `${width} / ${height}`;
       button.innerHTML = `<img class="bg" alt=""><img class="words" alt=""><b></b><small></small>`;
       button.addEventListener("click", () => {
@@ -856,7 +874,21 @@
         $("#saveStatus").classList.add("hidden");
         render();
       });
-      return button;
+      // Its wallpaper on or off, as in Glowtune (only with more than one screen).
+      const flip = document.createElement("button");
+      flip.type = "button";
+      flip.className = "sw";
+      flip.dataset.id = display.id;
+      flip.setAttribute("role", "switch");
+      flip.innerHTML = `<i aria-hidden="true"></i><span></span>`;
+      flip.addEventListener("click", () => {
+        if (s) writeSettings("screen_switch", { id: display.primary ? null : display.id, what: "wallpaper" });
+      });
+      const column = document.createElement("div");
+      column.className = "screenCol";
+      column.style.flex = `${width} 1 0`;
+      column.append(button, flip);
+      return column;
     }));
   }
   $("#everyScreen").addEventListener("click", () => {
@@ -877,11 +909,18 @@
       if (picture && bg.src !== picture) bg.src = picture;
       const text = $(".words", button);
       const style = words.lyricsStyle === "simple" ? words.lyricsMotion : words.lyricsStyle;
-      text.classList.toggle("hidden", !lyricsShown(display));
+      // Other screens have wallpaper lyrics only, so none while they are off.
+      text.classList.toggle("hidden", !(lyricsShown(display) && (display.primary || shown)));
       if (text.getAttribute("src") !== `thumbs/l-${style}.png`) text.src = `thumbs/l-${style}.png`;
       $("b", button).textContent = screenName(display);
-      $("small", button).textContent = shown ? "" : "Wallpaper off";
+      const several = displays.length > 1;
+      $("small", button).textContent = shown || several ? "" : "Wallpaper off";
       button.setAttribute("aria-pressed", display.id === picked);
+      const flip = button.nextElementSibling;
+      flip.classList.toggle("hidden", !several);
+      flip.setAttribute("aria-checked", shown);
+      flip.setAttribute("aria-label", `Show the wallpaper on ${screenName(display)}`);
+      $("span", flip).textContent = shown ? "On" : "Off";
     });
   }
 
@@ -961,15 +1000,26 @@
     const wallOn = everyScreen() ? s.wallOn : display ? wallShown(display) : s.wallOn;
     $("#wallSwitch").setAttribute("aria-checked", wallOn);
     $("#wallMasterNote").classList.toggle("hidden", s.wallOn);
-    $$("#wallTiles .tile, #stillTiles .tile").forEach(button => button.setAttribute("aria-pressed", button.dataset.v === look.wallBackground));
+    $("#wallOwnNote").classList.toggle("hidden", look.wallBackground !== "none");
+    $$("#wallTiles .tile").forEach(button => button.setAttribute("aria-pressed", button.dataset.v === look.wallBackground));
     $$("#clockChips button").forEach(button => button.setAttribute("aria-pressed", button.dataset.v === look.wallClock));
     $$("#artTiles .tile").forEach(button => button.setAttribute("aria-pressed", button.dataset.v === look.artCard));
     if (look.artCard !== "none") lastCard = look.artCard;
     $("#artSwitch").setAttribute("aria-checked", look.artCard !== "none");
-    $("#clockBack").classList.toggle("hidden", everyScreen() || !places.clockAt);
+    // Sizes and places belong to one screen.
+    const sized = { clockSize: look.wallClock !== "none", cardSize: look.artCard !== "none" };
+    for (const [key, on] of Object.entries(sized)) {
+      const input = $("#" + key);
+      if (document.activeElement !== input) input.value = places[key] ?? 100;
+      $("#" + key + "Value").textContent = input.value + "%";
+      $("#" + key + "Row").classList.toggle("hidden", everyScreen() || !on);
+    }
+    $("#cardSizeLab").classList.toggle("hidden", everyScreen() || !sized.cardSize);
+    $("#clockBack").classList.toggle("hidden", everyScreen() || !(places.clockAt || places.clockSize));
     const cardDragged = !everyScreen() && !!places.cardAt;
-    $("#cardBackRow").classList.toggle("hidden", !cardDragged);
-    $("#cardBackLab").classList.toggle("hidden", !cardDragged);
+    const cardChanged = cardDragged || (!everyScreen() && !!places.cardSize);
+    $("#cardBackRow").classList.toggle("hidden", !cardChanged);
+    $("#cardBackLab").classList.toggle("hidden", !cardChanged);
 
     // Shared
     for (const key of Object.keys(CHOICES)) {

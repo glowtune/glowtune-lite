@@ -431,6 +431,8 @@ impl Live {
                 self.clock.run(false);
                 return Ok(());
             }
+            // For every look, so that "None" works whenever it is picked.
+            crate::wallpaper_layer::see_through(hwnd);
             tracing::debug!("wallpaper: under the desktop icons");
         }
         let rebake = !self.on_screen

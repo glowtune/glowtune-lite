@@ -157,7 +157,7 @@ impl State {
                     } else {
                         words.lyrics_style.clone()
                     },
-                    lyrics_on: shown.lyrics_on,
+                    lyrics_on: words_shown(shown, d.primary),
                 }
             })
             .collect();
@@ -271,11 +271,12 @@ fn painted<R>(ask: impl FnOnce(&Layout, f32) -> R) -> Option<R> {
     })
 }
 
-fn geometry(work: [i32; 4], scale: f64, position: Option<(i32, i32)>) -> [i32; 4] {
+/// `screens`: how many there are; many make the head, so the panel, taller.
+fn geometry(work: [i32; 4], scale: f64, position: Option<(i32, i32)>, screens: usize) -> [i32; 4] {
     let [left, top, width, height] = work;
     let px = |units: f32| (f64::from(units) * scale).round() as i32;
     let panel_width = px(panel_view::WIDTH).min(width);
-    let panel_height = px(panel_view::HEIGHT)
+    let panel_height = px(panel_view::HEIGHT + panel_view::extra(screens))
         .min(height * 92 / 100)
         .max(px(420.0).min(height));
     let margin = (f64::from(width) * 0.022).round() as i32;
@@ -297,7 +298,8 @@ pub(crate) fn open(
     work: [i32; 4],
     scale: f64,
 ) -> windows::core::Result<()> {
-    let [x, y, width, height] = geometry(work, scale, None);
+    let screens = crate::show::display_profiles(&lite.app).len();
+    let [x, y, width, height] = geometry(work, scale, None, screens);
     let class = w!("GlowtuneLiteQuickLook");
     let hwnd = unsafe {
         let instance = HINSTANCE(GetModuleHandleW(None)?.0);
@@ -637,6 +639,7 @@ fn reposition(hwnd: HWND, reset: bool, suggested: Option<(i32, i32)>) {
         [r.left, r.top, r.right - r.left, r.bottom - r.top],
         window_scale(hwnd),
         position,
+        crate::show::display_profiles(&now.lite.app).len(),
     );
     let _ = unsafe {
         SetWindowPos(
@@ -686,6 +689,35 @@ fn save_look(lite: &Lite, patch: serde_json::Value) {
     ) {
         tracing::warn!("wallpaper look not saved: {error}");
     }
+}
+
+/// Whether a screen's little picture has words. Screens other than the main
+/// one have wallpaper lyrics only, so none while their wallpaper is off.
+fn words_shown(shown: &Settings, primary: bool) -> bool {
+    shown.lyrics_on && (primary || shown.wall_on)
+}
+
+/// The clock or card of the picked screen, a step bigger or smaller.
+fn save_size(lite: &Lite, key: &str, by: i16, size: fn(&Settings) -> Option<u16>) {
+    let target = lyrics_move::target();
+    let Some(display) =
+        crate::show::display_profiles(&lite.app)
+            .into_iter()
+            .find(|d| match &target {
+                Some(id) => &d.id == id,
+                None => d.primary,
+            })
+    else {
+        return;
+    };
+    let wall = lite.settings().wall_settings(&display.id).into_owned();
+    let now = size(&wall).unwrap_or(native_ui::USUAL_SIZE);
+    let next = now
+        .saturating_add_signed(by)
+        .clamp(*native_ui::SIZES.start(), *native_ui::SIZES.end());
+    // Not past what this screen can hold, or − would seem to do nothing.
+    let next = crate::handles::drawn_size(display.scene_box(), &wall, key, next);
+    save_look(lite, serde_json::json!({ key: next }));
 }
 
 fn save_where(lite: &Lite, anchor: &str) {
@@ -763,11 +795,27 @@ fn switch_all_lyrics(settings: &mut Settings, primary: Option<&str>) -> Result<(
     Ok(())
 }
 
+/// Turns one screen's wallpaper on. With the wallpaper off altogether, that
+/// screen alone must light up, not every screen that had it before.
+fn switch_screen_on(settings: &mut Settings, id: &str, screens: &[String]) -> Result<(), String> {
+    if !settings.wall_on {
+        for other in screens.iter().filter(|other| other.as_str() != id) {
+            settings.apply_display_patch(other, &serde_json::json!({ "wallOn": false }))?;
+        }
+    }
+    settings.wall_on = true;
+    settings.apply_display_patch(id, &serde_json::json!({ "wallOn": true }))
+}
+
 /// The footer's switches. Wallpaper is per screen; the main screen's Lyrics
 /// switch is the one for all lyrics.
 /// `other` is the screen's id when it isn't the main one.
 pub(crate) fn save_switch(lite: &Lite, other: Option<String>, action: Action) {
     let primary = crate::show::primary_display(&lite.app).map(|d| d.id);
+    let screens: Vec<String> = crate::show::display_profiles(&lite.app)
+        .into_iter()
+        .map(|d| d.id)
+        .collect();
     if action == Action::Lyrics && other.is_none() {
         if let Err(error) = lite.change_settings_with_save(
             |settings| switch_all_lyrics(settings, primary.as_deref()),
@@ -790,15 +838,7 @@ pub(crate) fn save_switch(lite: &Lite, other: Option<String>, action: Action) {
             } else if settings.wallpaper_enabled(&id, other.is_none()) {
                 settings.apply_display_patch(&id, &serde_json::json!({ "wallOn": false }))
             } else {
-                // Turning one screen on must not light up the main one.
-                if let (false, Some(primary)) = (settings.wall_on, &primary)
-                    && other.is_some()
-                {
-                    settings
-                        .apply_display_patch(primary, &serde_json::json!({ "wallOn": false }))?;
-                }
-                settings.wall_on = true;
-                settings.apply_display_patch(&id, &serde_json::json!({ "wallOn": true }))
+                switch_screen_on(settings, &id, &screens)
             }
         },
         true,
@@ -888,6 +928,12 @@ fn press(hwnd: HWND, action: Action) {
             p.scroll = 0.0;
             p.hover = None;
         }),
+        Action::ScreenSwitch(n) => {
+            let screen = crate::show::display_profiles(&lite.app).into_iter().nth(n);
+            if let Some(d) = screen {
+                save_switch(&lite, (!d.primary).then_some(d.id), Action::Wallpaper);
+            }
+        }
         Action::Screen(n) => {
             let id = crate::show::display_profiles(&lite.app)
                 .into_iter()
@@ -926,7 +972,16 @@ fn press(hwnd: HWND, action: Action) {
             s.card_place = place.into();
             s.clear_card_spots();
         }),
-        Action::ClockBack => save_look(&lite, serde_json::json!({ "clockAt": null })),
+        Action::ClockBack => save_look(
+            &lite,
+            serde_json::json!({ "clockAt": null, "clockSize": null }),
+        ),
+        Action::CardBack => save_look(
+            &lite,
+            serde_json::json!({ "cardAt": null, "cardSize": null }),
+        ),
+        Action::ClockSize(by) => save_size(&lite, "clockSize", by, |s| s.clock_size),
+        Action::CardSize(by) => save_size(&lite, "cardSize", by, |s| s.card_size),
         Action::Shape(shape) => lite.update(|s| s.glow_shape = shape.into()),
         Action::Particles(particles) => lite.update(|s| s.glow_particles = particles.into()),
         // Saving keeps both within their ranges.
@@ -1152,9 +1207,9 @@ fn paint(hwnd: HWND, hdc: HDC) {
 /// The title row and the gaps of the head drag the window.
 fn is_caption(hwnd: HWND, point: POINT) -> bool {
     let (x, y) = units(hwnd, point);
-    y < panel_view::TOP
-        && !painted(|layout, _| {
-            layout.items.iter().any(|item| {
+    painted(|layout, _| {
+        y < layout.top
+            && !layout.items.iter().any(|item| {
                 let [left, top, w, h] = item.area;
                 item.zone == Zone::Head
                     && item.action.is_some()
@@ -1163,8 +1218,8 @@ fn is_caption(hwnd: HWND, point: POINT) -> bool {
                     && y >= top
                     && y < top + h
             })
-        })
-        .unwrap_or(false)
+    })
+    .unwrap_or(false)
 }
 
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -1280,13 +1335,40 @@ mod tests {
     #[test]
     fn default_position_and_short_high_dpi_screen() {
         assert_eq!(
-            geometry([0, 0, 1920, 1040], 1.0, None),
+            geometry([0, 0, 1920, 1040], 1.0, None, 2),
             [1490, 170, 388, 700]
         );
         assert_eq!(
-            geometry([-1280, 20, 1280, 600], 1.5, Some((-300, 580))),
+            geometry([-1280, 20, 1280, 600], 1.5, Some((-300, 580)), 1),
             [-582, 20, 582, 600]
         );
+        // Ten screens take a second row, and the panel grows for it.
+        assert_eq!(geometry([0, 0, 1920, 1040], 1.0, None, 10)[3], 727);
+    }
+
+    #[test]
+    fn an_off_screen_loses_only_the_words_in_its_picture() {
+        let shown = Settings {
+            wall_on: false,
+            ..Settings::default()
+        };
+        assert!(!words_shown(&shown, false));
+        // The main screen's lyrics float without a wallpaper, and the Lyrics
+        // switch still reads what is saved.
+        assert!(words_shown(&shown, true));
+        assert!(shown.lyrics_on);
+    }
+
+    #[test]
+    fn one_screen_switched_on_lights_only_that_screen() {
+        let mut s = Settings::default();
+        let screens = ["main".to_string(), "side".to_string()];
+        switch_screen_on(&mut s, "side", &screens).unwrap();
+        assert!(s.wallpaper_enabled("main", true) && s.wallpaper_enabled("side", false));
+        // Off altogether (the tray, the hotkey), then one screen's switch.
+        s.wall_on = false;
+        switch_screen_on(&mut s, "main", &screens).unwrap();
+        assert!(s.wallpaper_enabled("main", true) && !s.wallpaper_enabled("side", false));
     }
 
     #[test]
@@ -1333,7 +1415,8 @@ mod tests {
     }
 
     /// Draws every tab with the real painter and pictures. With
-    /// `PANEL_PNG=<folder>` set, saves them to look at.
+    /// `PANEL_PNG=<folder>` set, saves them to look at (`PANEL_SCREENS=<n>`
+    /// for more or fewer screens than two).
     #[test]
     fn every_tab_paints() {
         let out = std::env::var_os("PANEL_PNG").map(std::path::PathBuf::from);
@@ -1406,6 +1489,11 @@ mod tests {
             (Tab::More, "more"),
         ];
         let presets = ["Evening".to_string(), "Preset 1".to_string()];
+        let count = std::env::var("PANEL_SCREENS")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(2usize)
+            .max(1);
         for shuffle in [false, true] {
             if shuffle {
                 for kind in [
@@ -1423,11 +1511,13 @@ mod tests {
                 }
                 settings.colour_mode = "mine".into();
             }
-            let screens = screens(2);
+            let screens = screens(count);
             for (tab, name) in tabs {
                 for (scale, short) in [(1.0, false), (1.5, true)] {
-                    let height = if short { 540.0 } else { panel_view::HEIGHT };
-                    let mut view = view(tab, &screens, usize::from(short), &settings);
+                    let tall = panel_view::HEIGHT + panel_view::extra(count);
+                    let height = if short { 540.0 } else { tall };
+                    let picked = usize::from(short).min(count - 1);
+                    let mut view = view(tab, &screens, picked, &settings);
                     view.presets = &presets;
                     let layout = panel_view::layout(&view, height);
                     let list = panel_view::draw(&view, &layout, 0.0, None, Some(3));

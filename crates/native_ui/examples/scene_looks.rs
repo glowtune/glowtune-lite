@@ -2,6 +2,8 @@
 //! checking the ports by eye.
 //! `cargo run -p native_ui --example scene_looks -- <dir> [art.png|jpg] [width height scale]`
 //! `cargo run -p native_ui --example scene_looks -- --clocks <dir> [width height scale]`
+//! `cargo run -p native_ui --example scene_looks -- --sizes <dir> [width height scale]`
+//! draws every clock and art card at the smallest, usual and biggest size.
 //! Without an art file it makes a test cover (colour blocks, a face-like
 //! circle and fine stripes: easy to spot a flipped or stretched picture).
 use std::sync::Arc;
@@ -45,6 +47,10 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.first().is_some_and(|arg| arg == "--clocks") {
         render_clocks(&a[1..]);
+        return;
+    }
+    if a.first().is_some_and(|arg| arg == "--sizes") {
+        render_sizes(&a[1..]);
         return;
     }
     let dir = std::path::PathBuf::from(&a[0]);
@@ -117,6 +123,115 @@ fn main() {
     );
 }
 
+/// One sheet for the clocks and one for the cards: a row each, small to big.
+fn render_sizes(args: &[String]) {
+    let dir = std::path::Path::new(args.first().expect("output directory"));
+    let width = args.get(1).map_or(1920, |v| v.parse().expect("width"));
+    let height = args.get(2).map_or(1080, |v| v.parse().expect("height"));
+    let scale = args.get(3).map_or(1.0, |v| v.parse().expect("scale"));
+    std::fs::create_dir_all(dir).expect("output directory");
+    let art: Arc<[u8]> = Arc::from(test_cover());
+    let state = |clock, card| SceneState {
+        shown: true,
+        frozen: true,
+        wallpaper: SceneWallpaper::Cover,
+        card,
+        clock,
+        palette: [[0xc9, 0x6a, 0x3f], [0x3f, 0x8f, 0xd6], [0xff, 0x9f, 0xc8]],
+        art: Some(art.clone()),
+        place: SceneBox {
+            x: 0,
+            y: 0,
+            width,
+            height,
+            scale,
+        },
+    };
+    let sheet = |name: &str, rows: Vec<Box<dyn Fn(u16) -> SceneState>>| {
+        let (tw, th) = (width / 4, height / 4);
+        let mut out = image::RgbaImage::new(tw * 3, th * rows.len() as u32);
+        for (row, make) in rows.iter().enumerate() {
+            for (column, size) in [50u16, 100, 300].into_iter().enumerate() {
+                let (w, h, px) = render_scene_rgba(&make(size), 0.0).expect("render");
+                let full = image::RgbaImage::from_raw(w, h, px).expect("pixels");
+                let small = image::imageops::thumbnail(&full, tw - 4, th - 4);
+                let (x, y) = (column as u32 * tw, row as u32 * th);
+                image::imageops::replace(&mut out, &small, x.into(), y.into());
+            }
+        }
+        out.save(dir.join(name)).expect("save");
+    };
+    let clocks = [
+        ClockStyle::Outline,
+        ClockStyle::Solid,
+        ClockStyle::Minimal,
+        ClockStyle::Flip,
+        ClockStyle::Dial,
+        ClockStyle::Ring,
+    ];
+    sheet(
+        "sizes-clocks.png",
+        clocks
+            .into_iter()
+            .map(|style| {
+                let make = move |size| {
+                    let clock = SceneClock {
+                        style,
+                        time: "10:28".into(),
+                        suffix: "AM".into(),
+                        date: "Sunday, December 20".into(),
+                        at: None,
+                        size,
+                        live: native_ui::ClockLive {
+                            hands: [10, 28, 42],
+                            progress: 620,
+                            title: "A song with a fairly long title".into(),
+                        },
+                    };
+                    state(Some(clock), None)
+                };
+                Box::new(make) as Box<dyn Fn(u16) -> SceneState>
+            })
+            .collect(),
+    );
+    use native_ui::ArtLook as L;
+    let looks = [
+        L::Tilt,
+        L::Print,
+        L::Vinyl,
+        L::Glow,
+        L::Cassette,
+        L::Cd,
+        L::Polaroid,
+        L::Stack,
+    ];
+    sheet(
+        "sizes-cards.png",
+        looks
+            .into_iter()
+            .map(|look| {
+                let cover = art.clone();
+                let make = move |size| {
+                    let card = native_ui::SceneCard {
+                        look,
+                        place: native_ui::CardPlace::Right,
+                        title: "A song with a title".into(),
+                        artist: "An artist".into(),
+                        art: Some(cover.clone()),
+                        seq: 1,
+                        playing: false,
+                        at: None,
+                        size,
+                    };
+                    state(None, Some(card))
+                };
+                Box::new(make) as Box<dyn Fn(u16) -> SceneState>
+            })
+            .collect(),
+    );
+    println!("size sheets -> {}", dir.display());
+}
+
 fn render_clocks(args: &[String]) {
     let dir = std::path::Path::new(args.first().expect("clock output directory"));
     let width = args.get(1).map_or(1600, |v| v.parse().expect("width"));
@@ -155,6 +270,7 @@ fn render_clocks(args: &[String]) {
             suffix: "AM".into(),
             date: "Sunday, December 20".into(),
             at: None,
+            size: 100,
             live: native_ui::ClockLive {
                 hands: [10, 28, 42],
                 progress: 620,

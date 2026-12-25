@@ -68,7 +68,9 @@ impl Shuffle {
             s.picks = seen;
         }
         clean(&mut self.lyrics, lyric_look_ok);
-        clean(&mut self.wallpaper, |v| BACKGROUNDS.contains(&v));
+        clean(&mut self.wallpaper, |v| {
+            v != "none" && BACKGROUNDS.contains(&v)
+        });
         clean(&mut self.light, |v| GLOW_SHAPES.contains(&v));
         clean(&mut self.clock, |v| v != "none" && CLOCKS.contains(&v));
         clean(&mut self.art, |v| v != "none" && ART_CARDS.contains(&v));

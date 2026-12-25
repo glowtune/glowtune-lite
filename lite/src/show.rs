@@ -885,6 +885,7 @@ fn default_box(s: &Settings, scr: Screen) -> [i32; 4] {
 pub(crate) fn wallpaper_of(name: &str) -> native_ui::SceneWallpaper {
     use native_ui::SceneWallpaper as W;
     match name {
+        "none" => W::None,
         "cover" => W::Cover,
         "silk" => W::Silk,
         "water" => W::Water,
@@ -935,7 +936,9 @@ fn wallpaper_state(
     let wallpaper = wallpaper_of(&s.wall_background);
     let moves = !matches!(
         wallpaper,
-        native_ui::SceneWallpaper::Art | native_ui::SceneWallpaper::Cover
+        native_ui::SceneWallpaper::None
+            | native_ui::SceneWallpaper::Art
+            | native_ui::SceneWallpaper::Cover
     );
     let state = native_ui::SceneState {
         shown: true,
@@ -945,6 +948,7 @@ fn wallpaper_state(
             .scene(&s.wall_clock, song_progress(now), covered)
             .map(|mut scene| {
                 scene.at = s.clock_at;
+                scene.size = s.clock_size.unwrap_or(native_ui::USUAL_SIZE);
                 scene
             }),
         palette: [two[0], two[1], third],
@@ -1009,6 +1013,7 @@ fn scene_card(
         look,
         place: card_spot(&s.card_place),
         at: s.card_at,
+        size: s.card_size.unwrap_or(native_ui::USUAL_SIZE),
         title: shown.title.clone(),
         artist: shown.artist.clone(),
         art: shown.art.clone(),

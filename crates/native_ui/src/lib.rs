@@ -335,6 +335,9 @@ pub fn render_lyrics_rgba(
 /// drawn natively so far.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SceneWallpaper {
+    /// "none": nothing behind the words, so the user's own Windows wallpaper
+    /// (or a wallpaper app's) shows through.
+    None,
     /// "art": the album art, moving.
     Art,
     /// "cover": the cover, still, centred.
@@ -406,6 +409,8 @@ pub struct SceneClock {
     pub live: ClockLive,
     /// Where the user put it (see [`spot_of`]). None: its usual place.
     pub at: Option<[u16; 2]>,
+    /// How big, in per cent of its usual size (see [`SIZES`]).
+    pub size: u16,
 }
 
 /// The looks of the album art card (the main app's eight).
@@ -446,6 +451,8 @@ pub struct SceneCard {
     pub playing: bool,
     /// Where the user put it (see [`spot_of`]). None: `place`.
     pub at: Option<[u16; 2]>,
+    /// How big, in per cent of its usual size (see [`SIZES`]).
+    pub size: u16,
 }
 
 /// Everything the native scene shows.
@@ -489,11 +496,17 @@ pub enum Thumb {
     Card(ArtLook),
 }
 
+/// The sizes the clock and the art card can be given, in per cent.
+pub const SIZES: std::ops::RangeInclusive<u16> = 50..=300;
+/// Their usual size.
+pub const USUAL_SIZE: u16 = 100;
+
 /// The part of a screen the clock is seen in: `[left, top, width, height]`
-/// from the screen's top left, device px.
+/// from the screen's top left, device px. A size too big for the screen is
+/// drawn as big as fits.
 #[cfg(windows)]
-pub fn clock_area(place: SceneBox, style: ClockStyle, at: Option<[u16; 2]>) -> [f32; 4] {
-    scene::clock_area(place, style, at)
+pub fn clock_area(place: SceneBox, style: ClockStyle, at: Option<[u16; 2]>, size: u16) -> [f32; 4] {
+    scene::clock_area(place, style, at, size)
 }
 
 /// The same for the album art card and its caption.
@@ -503,8 +516,9 @@ pub fn card_area(
     look: ArtLook,
     spot: CardPlace,
     at: Option<[u16; 2]>,
+    size: u16,
 ) -> [f32; 4] {
-    scene::card_area(place, look, spot, at)
+    scene::card_area(place, look, spot, at, size)
 }
 
 /// Draws small pictures of the wallpapers and art cards with this cover, one

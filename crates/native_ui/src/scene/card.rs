@@ -62,8 +62,14 @@ struct Frame {
     artist: f32,
 }
 
-fn frame(place: SceneBox, look: ArtLook, spot: CardPlace, at: Option<[u16; 2]>) -> Frame {
-    laid(place, look, spot, at).0
+fn frame(
+    place: SceneBox,
+    look: ArtLook,
+    spot: CardPlace,
+    at: Option<[u16; 2]>,
+    size: u16,
+) -> Frame {
+    laid(place, look, spot, at, size).0
 }
 
 /// The part of the screen the card and its caption are seen in, device px.
@@ -72,8 +78,9 @@ pub(crate) fn area(
     look: ArtLook,
     spot: CardPlace,
     at: Option<[u16; 2]>,
+    size: u16,
 ) -> [f32; 4] {
-    laid(place, look, spot, at).1
+    laid(place, look, spot, at, size).1
 }
 
 fn laid(
@@ -81,13 +88,33 @@ fn laid(
     look: ArtLook,
     spot: CardPlace,
     at: Option<[u16; 2]>,
+    size: u16,
+) -> (Frame, [f32; 4]) {
+    let usual = laid_at(place, look, spot, at, 1.0);
+    let [_, _, w, h] = usual.1;
+    let k = spot::factor(place, (w, h), size);
+    if k == 1.0 {
+        usual
+    } else {
+        laid_at(place, look, spot, at, k)
+    }
+}
+
+/// The card `grow` times its usual size.
+fn laid_at(
+    place: SceneBox,
+    look: ArtLook,
+    spot: CardPlace,
+    at: Option<[u16; 2]>,
+    grow: f32,
 ) -> (Frame, [f32; 4]) {
     let k = place.scale;
     let (w, h) = (place.width as f32, place.height as f32);
-    let side = (w * 0.15).clamp(180.0 * k, 300.0 * k).min(h * 0.4).round();
+    let side = ((w * 0.15).clamp(180.0 * k, 300.0 * k).min(h * 0.4) * grow).round();
     let u = side / 30.0;
-    let title = (w * 0.01).clamp(14.0 * k, 19.0 * k);
-    let artist = (w * 0.0085).clamp(12.0 * k, 16.0 * k);
+    let title = grow * (w * 0.01).clamp(14.0 * k, 19.0 * k);
+    let artist = grow * (w * 0.0085).clamp(12.0 * k, 16.0 * k);
+    let k = k * grow;
     let gap = match look {
         ArtLook::Tilt => side * 0.3,
         ArtLook::Cassette | ArtLook::Stack => 30.0 * k,
@@ -111,7 +138,7 @@ fn laid(
         CardPlace::Left | CardPlace::Right => (h - total) / 2.0,
         CardPlace::BottomLeft | CardPlace::BottomRight => h - total - h * 0.1,
     };
-    let y = y.max(0.0);
+    let (x, y) = (x.max(left), y.max(0.0));
     // Put by hand: the same card, with what it reaches out kept on screen.
     let across = left + side + right;
     let (x, y) = at.map_or((x, y), |at| {
@@ -525,7 +552,7 @@ impl Painter {
         palette: [[u8; 3]; 3],
         past: &[Arc<[u8]>],
     ) -> Result<Baked> {
-        let f = frame(place, card.look, card.place, card.at);
+        let f = frame(place, card.look, card.place, card.at, card.size);
         let tools = Tools {
             ctx: &gpu.ctx,
             factory: &gpu.factory,
@@ -1220,7 +1247,7 @@ mod tests {
             };
             for look in LOOKS {
                 for at in PLACES {
-                    let f = frame(place, look, at, None);
+                    let f = frame(place, look, at, None, 100);
                     let bottom = f.y + f.side + f.gap + (f.title + f.artist) * 1.45;
                     assert!(f.x >= 0.0 && f.x + f.side <= width as f32);
                     assert!(

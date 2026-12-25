@@ -98,7 +98,7 @@ impl Kind {
         let owned = |list: &[&str]| list.iter().map(|v| v.to_string()).collect();
         match self {
             Self::Lyrics => LYRICS.iter().map(|(id, _)| id.to_string()).collect(),
-            Self::Wallpaper => owned(&BACKGROUNDS),
+            Self::Wallpaper => owned(&BACKGROUNDS[1..]),
             Self::Clock => owned(&CLOCKS[1..]),
             Self::Light => owned(&GLOW_SHAPES),
             Self::Art => owned(&ART_CARDS[1..]),
@@ -120,6 +120,8 @@ impl Kind {
 pub(crate) enum Action {
     /// Which screen to edit: 0 is the main one.
     Screen(usize),
+    /// The wallpaper on or off on that screen (the switch under its picture).
+    ScreenSwitch(usize),
     Place(&'static str),
     Tab(Tab),
     /// A lyric look; "rise", "still" and "karaoke" are the plain one's motions.
@@ -132,6 +134,10 @@ pub(crate) enum Action {
     CardPlace(&'static str),
     /// A dragged clock goes back to its usual place.
     ClockBack,
+    CardBack,
+    /// The clock or the card bigger or smaller, in per cent.
+    ClockSize(i16),
+    CardSize(i16),
     Shape(&'static str),
     Particles(&'static str),
     ParticleSize(f32),
@@ -170,7 +176,7 @@ impl Action {
     pub fn pick(self) -> Option<(Kind, &'static str)> {
         match self {
             Self::Style(id) => Some((Kind::Lyrics, id)),
-            Self::Background(id) => Some((Kind::Wallpaper, id)),
+            Self::Background(id) if id != "none" => Some((Kind::Wallpaper, id)),
             Self::Clock(id) if id != "none" => Some((Kind::Clock, id)),
             Self::Card(id) if id != "none" => Some((Kind::Art, id)),
             Self::Shape(id) => Some((Kind::Light, id)),
@@ -206,7 +212,11 @@ pub(crate) const LYRICS: [(&str, &str); 22] = [
 ];
 const FLOATING_LYRICS: usize = 8;
 
-pub(crate) const WALLS: [(&str, &str); 10] = [
+pub(crate) const WALLS: [(&str, &str); 13] = [
+    // As the full app lists them: none of ours first, then every look.
+    ("none", "None"),
+    ("art", "Album art"),
+    ("cover", "Cover"),
     ("silk", "Silk"),
     ("water", "Water"),
     ("frost", "Frost"),
@@ -218,7 +228,6 @@ pub(crate) const WALLS: [(&str, &str); 10] = [
     ("ascii", "ASCII cover"),
     ("caustics", "Caustics"),
 ];
-const STILLS: [(&str, &str); 2] = [("art", "Album art"), ("cover", "Cover")];
 pub(crate) const CARDS: [(&str, &str); 8] = [
     ("tilt", "Tilt"),
     ("print", "Print"),
@@ -272,7 +281,27 @@ const PARTICLES: [(&str, &str); 10] = [
     ("petals", "Petals"),
 ];
 const PLACES: [(&str, &str); 3] = [("top", "Top"), ("middle", "Middle"), ("bottom", "Bottom")];
-const SCREEN_NAMES: [&str; 3] = ["Main", "Screen 2", "Screen 3"];
+/// Screens are numbered as Windows lists them, the main one first.
+fn screen_name(i: usize) -> String {
+    match i {
+        0 => "Main".into(),
+        _ => format!("Screen {}", i + 1),
+    }
+}
+
+/// One press on a size's − or +, in per cent.
+const SIZE_STEP: i16 = 10;
+
+/// Screens side by side in the picker; more go on further rows.
+const PER_ROW: usize = 5;
+/// From one row of screens to the next.
+const ROW: f32 = 67.0;
+
+/// How much taller the head is for this many screens: none up to five.
+pub(crate) fn extra(screens: usize) -> f32 {
+    let rows = screens.max(1).div_ceil(PER_ROW);
+    ((rows - 1) as f32 * ROW - 40.0).max(0.0)
+}
 
 /// One screen as the picker draws it.
 pub(crate) struct ScreenView {
@@ -354,11 +383,13 @@ impl View<'_> {
 pub(crate) enum Look {
     Title,
     Screen {
-        name: &'static str,
+        name: String,
         wall: Option<String>,
         words: Option<String>,
         on: bool,
     },
+    /// The small On / Off switch under a screen's picture.
+    ScreenSwitch(bool),
     /// The raised box behind a group.
     Box,
     Segment {
@@ -431,12 +462,14 @@ pub(crate) struct Layout {
     pub items: Vec<Item>,
     /// How tall the scrolling part's contents are.
     pub body: f32,
+    /// Where the scrolling part starts (`TOP`, lower with many screens).
+    pub top: f32,
     height: f32,
 }
 
 impl Layout {
     pub fn max_scroll(&self) -> f32 {
-        (self.body - (self.height - TOP - FOOT)).max(0.0)
+        (self.body - (self.height - self.top - FOOT)).max(0.0)
     }
 
     /// Where an item is in the panel, with the body scrolled.
@@ -444,14 +477,14 @@ impl Layout {
         let [x, y, w, h] = item.area;
         match item.zone {
             Zone::Head => item.area,
-            Zone::Body => [x, TOP + y - scroll, w, h],
+            Zone::Body => [x, self.top + y - scroll, w, h],
             Zone::Foot => [x, self.height - FOOT + y, w, h],
         }
     }
 
     /// The control under a point in the panel.
     pub fn hit(&self, x: f32, y: f32, scroll: f32) -> Option<usize> {
-        let zone = if y < TOP {
+        let zone = if y < self.top {
             Zone::Head
         } else if y >= self.height - FOOT {
             Zone::Foot
@@ -475,7 +508,7 @@ impl Layout {
             return scroll;
         };
         let [_, y, _, h] = item.area;
-        let view = self.height - TOP - FOOT;
+        let view = self.height - self.top - FOOT;
         scroll
             .max(y + h + 6.0 - view)
             .min(y - 6.0)
@@ -725,26 +758,39 @@ impl Column<'_> {
     fn wallpaper(&mut self) {
         self.shuffle(Kind::Wallpaper);
         self.tiles(&WALLS, Action::Background, "w:", false);
-        self.heading("Still pictures");
-        self.chips(&STILLS, Action::Background);
+        if self.view.looks.wall_background == "none" {
+            self.note("Your own Windows wallpaper shows.");
+        }
     }
 
     fn clock(&mut self) {
         self.shuffle(Kind::Clock);
         self.heading("Clock");
         self.chips(&CLOCK_NAMES, Action::Clock);
-        if self.view.looks.wall_clock != "none" {
-            self.note("Drag it on the screen to put it anywhere.");
-            if self.view.looks.clock_at.is_some() {
+        let looks = self.view.looks;
+        if looks.wall_clock != "none" {
+            self.size(
+                looks.clock_size,
+                Action::ClockSize(-SIZE_STEP),
+                Action::ClockSize(SIZE_STEP),
+            );
+            self.note("Drag it on your screen, or pull a corner.");
+            if looks.clock_at.is_some() || looks.clock_size.is_some() {
                 self.flow(&[(Action::ClockBack, "Put the clock back")]);
             }
         }
     }
 
+    /// The size of the clock or the card on this screen.
+    fn size(&mut self, now: Option<u16>, less: Action, more: Action) {
+        let value = format!("{}%", now.unwrap_or(native_ui::USUAL_SIZE));
+        self.stepper("Size", value, less, more);
+    }
+
     fn glow(&mut self) {
         let view = self.view;
         if view.screens.len() > 1 {
-            self.note("The glow is the same on both screens.");
+            self.note("The glow is the same on every screen.");
         }
         self.shuffle(Kind::Light);
         self.heading("Shape");
@@ -831,9 +877,20 @@ impl Column<'_> {
         );
         self.shuffle(Kind::Art);
         self.tiles(&CARDS, Action::Card, "c:", false);
+        let looks = view.looks;
+        if on {
+            self.size(
+                looks.card_size,
+                Action::CardSize(-SIZE_STEP),
+                Action::CardSize(SIZE_STEP),
+            );
+        }
         self.heading("Where it sits");
         self.chips(&CARD_PLACES, Action::CardPlace);
-        self.note("Or drag it on the screen to put it anywhere.");
+        self.note("Or drag it on your screen, or pull a corner.");
+        if on && (looks.card_at.is_some() || looks.card_size.is_some()) {
+            self.flow(&[(Action::CardBack, "Put the album art back")]);
+        }
     }
 
     fn colours(&mut self) {
@@ -889,35 +946,53 @@ pub(crate) fn layout(view: &View, height: f32) -> Layout {
     };
     head([PAD, 8.0, 200.0, 26.0], None, Look::Title);
 
-    // The screens, drawn in the order they sit on the desk.
-    let count = view.screens.len().clamp(1, SCREEN_NAMES.len());
-    let mut order: Vec<usize> = (0..view.screens.len().min(count)).collect();
+    // The screens, drawn in the order they sit on the desk, as many rows as
+    // they need.
+    let count = view.screens.len();
+    let extra = extra(count);
+    let mut order: Vec<usize> = (0..count).collect();
     order.sort_by_key(|&i| view.screens[i].left);
-    let widths: Vec<f32> = order
-        .iter()
-        .map(|&i| match (count, i) {
-            (1, _) => 176.0,
-            (2, 0) => 164.0,
-            (2, _) => 128.0,
-            (_, 0) => 140.0,
-            _ => 100.0,
-        })
-        .collect();
     let gap = 8.0;
-    let total: f32 = widths.iter().sum::<f32>() + gap * (count as f32 - 1.0);
-    let mut x = (WIDTH - total) / 2.0;
-    const FLOOR: f32 = 141.0;
-    for (&i, &w) in order.iter().zip(&widths) {
-        let screen = &view.screens[i];
-        let h = (w * 9.0 / 16.0).round();
-        let look = Look::Screen {
-            name: SCREEN_NAMES[i],
-            wall: screen.wall_on.then(|| format!("w:{}", screen.wallpaper)),
-            words: screen.lyrics_on.then(|| format!("l:{}", screen.lyrics)),
-            on: i == view.picked,
+    let width = |i: usize| -> f32 {
+        match (count, i) {
+            (1, _) => 176.0,
+            (2, 0) => 136.0,
+            (2, _) => 108.0,
+            (3, 0) => 124.0,
+            (3, _) => 96.0,
+            (4, _) => 82.0,
+            _ => 67.0,
+        }
+    };
+    for (row, screens) in order.chunks(PER_ROW).enumerate() {
+        let total: f32 =
+            screens.iter().map(|&i| width(i)).sum::<f32>() + gap * (screens.len() as f32 - 1.0);
+        let mut x = (WIDTH - total) / 2.0;
+        // With more than one screen each has its own switch under it, so the
+        // pictures stand higher and are a little smaller.
+        let floor: f32 = match count {
+            1 => 141.0,
+            n if n <= PER_ROW => 118.0,
+            _ => 78.0 + row as f32 * ROW,
         };
-        head([x, FLOOR - h, w, h], Some(Action::Screen(i)), look);
-        x += w + gap;
+        for &i in screens {
+            let screen = &view.screens[i];
+            let w = width(i);
+            let h = (w * 9.0 / 16.0).round();
+            let look = Look::Screen {
+                name: screen_name(i),
+                wall: screen.wall_on.then(|| format!("w:{}", screen.wallpaper)),
+                words: screen.lyrics_on.then(|| format!("l:{}", screen.lyrics)),
+                on: i == view.picked,
+            };
+            head([x, floor - h, w, h], Some(Action::Screen(i)), look);
+            if count > 1 {
+                let area = [x + (w - 46.0) / 2.0, floor + 4.0, 46.0, 19.0];
+                let look = Look::ScreenSwitch(screen.wall_on);
+                head(area, Some(Action::ScreenSwitch(i)), look);
+            }
+            x += w + gap;
+        }
     }
 
     let mut column = Column {
@@ -935,7 +1010,7 @@ pub(crate) fn layout(view: &View, height: f32) -> Layout {
         };
         column.items.push(Item {
             zone: Zone::Head,
-            area: [PAD, 150.0, INNER, 32.0],
+            area: [PAD, 150.0 + extra, INNER, 32.0],
             action: None,
             look,
         });
@@ -946,7 +1021,7 @@ pub(crate) fn layout(view: &View, height: f32) -> Layout {
                 ("On the wallpaper", Action::Place("wall"), !floating),
                 ("Floating over apps", Action::Place("float"), floating),
             ],
-            150.0,
+            150.0 + extra,
             Zone::Head,
         );
     }
@@ -959,7 +1034,7 @@ pub(crate) fn layout(view: &View, height: f32) -> Layout {
         left += w;
         column.items.push(Item {
             zone: Zone::Head,
-            area: [x, 192.0, w, TOP - 192.0],
+            area: [x, 192.0 + extra, w, TOP - 192.0],
             action: Some(Action::Tab(tab)),
             look: Look::Tab {
                 text,
@@ -1021,6 +1096,7 @@ pub(crate) fn layout(view: &View, height: f32) -> Layout {
     Layout {
         items,
         body,
+        top: TOP + extra,
         height,
     }
 }
@@ -1115,18 +1191,18 @@ pub(crate) fn draw(
     };
     out.push(Draw::Clip([
         0.0,
-        TOP,
+        layout.top,
         WIDTH,
-        (height - TOP - FOOT).max(0.0),
+        (height - layout.top - FOOT).max(0.0),
     ]));
     for (i, item) in layout.items.iter().enumerate() {
         let [_, y, _, h] = layout.place(item, scroll);
-        if item.zone == Zone::Body && y + h > TOP && y < height - FOOT {
+        if item.zone == Zone::Body && y + h > layout.top && y < height - FOOT {
             paint(i, item, &mut out);
         }
     }
     out.push(Draw::Unclip);
-    out.push(flat([0.0, TOP - 1.0, WIDTH, 1.0], 0.0, LINE));
+    out.push(flat([0.0, layout.top - 1.0, WIDTH, 1.0], 0.0, LINE));
     for (i, item) in layout.items.iter().enumerate() {
         if item.zone != Zone::Body {
             paint(i, item, &mut out);
@@ -1135,9 +1211,9 @@ pub(crate) fn draw(
     // Where the list continues.
     let max = layout.max_scroll();
     if max > 0.0 {
-        let view = height - TOP - FOOT;
+        let view = height - layout.top - FOOT;
         let bar = (view * view / layout.body).max(30.0);
-        let y = TOP + (view - bar) * (scroll / max);
+        let y = layout.top + (view - bar) * (scroll / max);
         out.push(flat([WIDTH - 6.0, y, 3.0, bar], 1.5, LINE));
     }
     out.push(ring(panel, 16.0, LINE, 1.0));
@@ -1235,6 +1311,27 @@ fn draw_item(out: &mut Vec<Draw>, item: &Item, area: Area, over: bool, accent: C
                 LINE
             };
             out.push(ring(area, 8.0, edge, 2.0));
+        }
+        Look::ScreenSwitch(on) => {
+            // Glowtune's pill: the knob on the right when on, the left when off.
+            let fill = if *on { accent } else { lift(RAISED) };
+            out.push(flat(area, h / 2.0, fill));
+            if over {
+                out.push(ring(area, h / 2.0, SOFT, 1.0));
+            }
+            let knob = if *on { x + w - 15.0 } else { x + 4.0 };
+            let colour = if *on { ON_ACCENT } else { SOFT };
+            out.push(flat([knob, y + 4.0, 11.0, 11.0], 5.5, colour));
+            let words = if *on { x + 5.0 } else { x + 17.0 };
+            let label = if *on { "On" } else { "Off" };
+            out.push(text(
+                [words, y, w - 22.0, h],
+                label,
+                colour,
+                11.0,
+                600,
+                Align::Center,
+            ));
         }
         Look::Box => out.push(flat(area, 10.0, RAISED)),
         Look::Segment { text: words, on } => {
@@ -1397,7 +1494,7 @@ fn draw_item(out: &mut Vec<Draw>, item: &Item, area: Area, over: bool, accent: C
 // Every lyric and wallpaper look has a control.
 const _: () = {
     assert!(LYRICS.len() == WALL_STYLES.len() + 2);
-    assert!(WALLS.len() + STILLS.len() == BACKGROUNDS.len());
+    assert!(WALLS.len() == BACKGROUNDS.len());
     assert!(CARDS.len() + 1 == ART_CARDS.len());
     assert!(CLOCK_NAMES.len() == CLOCKS.len());
     assert!(SHAPES.len() == GLOW_SHAPES.len());
@@ -1469,18 +1566,25 @@ pub(crate) mod tests {
             lyrics_place: "wall".into(),
             ..Settings::default()
         };
-        for shuffle in [false, true] {
+        for (shuffle, dressed) in [(false, false), (true, false), (false, true), (true, true)] {
             if shuffle {
                 all_on(&mut settings);
             }
+            // With a clock and a card on, and moved, there are more controls.
+            if dressed {
+                settings.wall_clock = "flip".into();
+                settings.art_card = "vinyl".into();
+                settings.clock_at = Some([100, 100]);
+                settings.card_size = Some(150);
+            }
             for place in ["wall", "float"] {
                 settings.lyrics_place = place.into();
-                for count in [1, 2, 3] {
+                for count in 1..=16 {
                     let screens = screens(count);
-                    for picked in 0..count {
+                    for picked in [0, count / 2, count - 1] {
                         for (tab, _) in TABS {
                             let view = view(tab, &screens, picked, &settings);
-                            let layout = layout(&view, HEIGHT);
+                            let layout = layout(&view, HEIGHT + extra(count));
                             check(&layout);
                         }
                     }
@@ -1503,6 +1607,43 @@ pub(crate) mod tests {
                 assert!(apart, "{a:?} overlaps {b:?}");
             }
         }
+    }
+
+    /// However many screens there are, each can be picked and switched, and
+    /// the head stays clear of the title and the tabs.
+    #[test]
+    fn every_screen_has_its_picture_and_switch() {
+        let settings = Settings {
+            lyrics_place: "wall".into(),
+            ..Settings::default()
+        };
+        for count in 1..=16 {
+            let screens = screens(count);
+            let view = view(Tab::Lyrics, &screens, 0, &settings);
+            let layout = layout(&view, HEIGHT + extra(count));
+            for i in 0..count {
+                let found = actions(&layout);
+                assert!(found.contains(&Action::Screen(i)), "{count}: screen {i}");
+                assert_eq!(found.contains(&Action::ScreenSwitch(i)), count > 1);
+            }
+            for item in layout.items.iter().filter(|i| i.zone == Zone::Head) {
+                let [x, y, w, h] = item.area;
+                if matches!(
+                    item.action,
+                    Some(Action::Screen(_) | Action::ScreenSwitch(_))
+                ) {
+                    assert!(x >= 0.0 && x + w <= WIDTH, "{count}: {item:?}");
+                    assert!(
+                        y >= 34.0 && y + h <= 150.0 + extra(count),
+                        "{count}: {item:?}"
+                    );
+                    let hit = layout.hit(x + w / 2.0, y + h / 2.0, 0.0);
+                    assert_eq!(hit.map(|n| layout.items[n].action), Some(item.action));
+                }
+            }
+        }
+        assert_eq!((extra(1), extra(5)), (0.0, 0.0));
+        assert!(extra(10) > 0.0 && extra(11) > extra(10));
     }
 
     #[test]
@@ -1531,6 +1672,49 @@ pub(crate) mod tests {
         for shape in GLOW_SHAPES {
             assert!(on(Tab::Glow).contains(&Action::Shape(shape)));
         }
+    }
+
+    #[test]
+    fn a_clock_and_card_that_are_on_can_be_sized_and_put_back() {
+        let mut settings = Settings {
+            wall_clock: "dial".into(),
+            art_card: "cd".into(),
+            ..Settings::default()
+        };
+        let screens = screens(1);
+        let found =
+            |settings: &Settings, tab| actions(&layout(&view(tab, &screens, 0, settings), HEIGHT));
+        let clock = found(&settings, Tab::Clock);
+        assert!(clock.contains(&Action::ClockSize(10)));
+        assert!(clock.contains(&Action::ClockSize(-10)));
+        assert!(!clock.contains(&Action::ClockBack));
+        assert!(found(&settings, Tab::Art).contains(&Action::CardSize(10)));
+        assert!(!found(&settings, Tab::Art).contains(&Action::CardBack));
+        settings.clock_size = Some(150);
+        settings.card_at = Some([1, 1]);
+        assert!(found(&settings, Tab::Clock).contains(&Action::ClockBack));
+        assert!(found(&settings, Tab::Art).contains(&Action::CardBack));
+    }
+
+    /// "None" sits among the wallpapers but is never ticked for Shuffle:
+    /// pressing it picks it.
+    #[test]
+    fn none_is_picked_even_while_shuffle_is_on() {
+        let mut settings = Settings::default();
+        all_on(&mut settings);
+        let screens = screens(1);
+        let view = view(Tab::Wallpaper, &screens, 0, &settings);
+        assert!(view.shuffling(Kind::Wallpaper));
+        assert_eq!(Action::Background("none").pick(), None);
+        let layout = layout(&view, HEIGHT);
+        let tick = |id| {
+            layout.items.iter().find_map(|i| match i.look {
+                Look::Tile { tick, .. } if i.action == Some(Action::Background(id)) => Some(tick),
+                _ => None,
+            })
+        };
+        assert_eq!(tick("none"), Some(None));
+        assert_eq!(tick("silk"), Some(Some(true)));
     }
 
     #[test]

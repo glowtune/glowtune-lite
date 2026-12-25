@@ -70,6 +70,7 @@ fn main() {
             seq,
             playing,
             at: None,
+            size: 100,
         }),
     };
     assert!(set_scene(state(None, 0, true, false)));

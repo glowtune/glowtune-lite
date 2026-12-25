@@ -64,12 +64,26 @@ struct Look {
 }
 
 impl Look {
-    fn new(place: SceneBox, style: ClockStyle) -> Self {
+    fn new(place: SceneBox, style: ClockStyle, size: u16) -> Self {
+        let usual = Self::at(place, style, 1.0);
+        let seen = (
+            usual.face.0,
+            (usual.height as f32 - 2.0 * usual.pad).max(1.0),
+        );
+        let k = crate::spot::factor(place, seen, size);
+        if k == 1.0 {
+            usual
+        } else {
+            Self::at(place, style, k)
+        }
+    }
+
+    fn at(place: SceneBox, style: ClockStyle, k: f32) -> Self {
         let scale = place.scale;
         let (w, h) = (place.width as f32, place.height as f32);
-        let u = (h * 0.0095).clamp(6.0 * scale, 14.0 * scale);
-        let date = (w * 0.0115).clamp(14.0 * scale, 22.0 * scale);
-        let small = (w * 0.0095).clamp(12.0 * scale, 18.0 * scale);
+        let u = k * (h * 0.0095).clamp(6.0 * scale, 14.0 * scale);
+        let date = k * (w * 0.0115).clamp(14.0 * scale, 22.0 * scale);
+        let small = k * (w * 0.0095).clamp(12.0 * scale, 18.0 * scale);
         let line = date * 1.3;
         // Four cards, two gaps inside the pairs, the colon and its two gaps.
         let face = match style {
@@ -83,11 +97,14 @@ impl Look {
             ClockStyle::Dial => (0.0, 1.4 * u + line),
             _ => (0.0, 0.0),
         };
-        let width = (face.0 + 2.0 * pad).ceil().min(w).max(1.0);
-        let top = (h * 0.05 - pad).max(0.0).floor();
+        // The room for the glow may reach past the screen.
+        let width = (face.0 + 2.0 * pad).ceil().min(w + 2.0 * pad).max(1.0);
+        // 5 % down, higher when it is too big to fit there.
+        let seen = above + face.1 + below;
+        let top = ((h * 0.05).min(h - seen).max(0.0) - pad).floor();
         let height = (pad * 2.0 + above + face.1 + below)
             .ceil()
-            .min(h - top)
+            .min(h - top + 2.0 * pad)
             .max(1.0);
         Self {
             u,
@@ -106,8 +123,8 @@ impl Look {
 
 /// What is seen of one of these looks at its usual place: the face with the
 /// lines over and under it, without the room left for the glow.
-pub(super) fn seen(place: SceneBox, style: ClockStyle) -> [f32; 4] {
-    let l = Look::new(place, style);
+pub(super) fn seen(place: SceneBox, style: ClockStyle, size: u16) -> [f32; 4] {
+    let l = Look::new(place, style, size);
     [
         l.left + l.at.0,
         l.top + l.pad,
@@ -126,9 +143,9 @@ impl Painter {
         palette: [[u8; 3]; 3],
         flip: Option<(&str, f32)>,
     ) -> Result<Layer> {
-        let mut l = Look::new(place, clock.style);
+        let mut l = Look::new(place, clock.style, clock.size);
         if let Some(at) = clock.at {
-            let [x, y, w, h] = seen(place, clock.style);
+            let [x, y, w, h] = seen(place, clock.style, clock.size);
             let (nx, ny) = crate::spot::placed(place, (w, h), at);
             l.left += nx - x;
             l.top += ny - y;
@@ -622,7 +639,7 @@ mod tests {
             scale: 1.0,
         };
         for style in [ClockStyle::Flip, ClockStyle::Dial, ClockStyle::Ring] {
-            let l = Look::new(place, style);
+            let l = Look::new(place, style, 100);
             assert!(l.left >= 0.0 && l.left + l.width as f32 <= 1280.0);
             assert!(l.top + l.height as f32 <= 720.0);
         }

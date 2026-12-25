@@ -74,6 +74,7 @@ impl WallClock {
             date: text.date.clone(),
             live,
             at: None,
+            size: native_ui::USUAL_SIZE,
         })
     }
 }

@@ -37,13 +37,13 @@ The edges of your screen light up in the album's colours and flash on the beat. 
 
 ### 🎨 Wallpapers that move
 
-Ten moving wallpapers and two still ones, drawn under your desktop icons. They draw at up to 30 frames a second, and hold a single still frame while music is paused or windows cover them.
+Eleven moving wallpapers and a still one, drawn under your desktop icons. Or pick None to keep your own Windows wallpaper (or Wallpaper Engine) behind the lyrics, clock and album art. Ours draw at up to 30 frames a second, and hold a single still frame while music is paused or windows cover them.
 
-<p align="center"><img src="docs/media/wallpapers.png" alt="The ten moving wallpapers" width="860" /></p>
+<p align="center"><img src="docs/media/wallpapers.png" alt="Ten of the moving wallpapers" width="860" /></p>
 
 ### 💿 Album art cards
 
-Eight cards that show the cover, and move when the song changes.
+Eight cards that show the cover, and move when the song changes. Drag the card or the clock where you like, and make either one bigger or smaller.
 
 <p align="center"><img src="docs/media/album-art-cards.png" alt="The eight album art cards: tilt, print, vinyl, glow, cassette, CD, Polaroid and stack" width="860" /></p>
 

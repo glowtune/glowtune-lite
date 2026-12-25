@@ -178,6 +178,7 @@ impl CardStage {
                     a.look != b.look
                         || a.place != b.place
                         || a.at != b.at
+                        || a.size != b.size
                         || a.seq != b.seq
                         || a.title != b.title
                         || a.artist != b.artist

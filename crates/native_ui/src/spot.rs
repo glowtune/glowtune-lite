@@ -22,6 +22,19 @@ pub(crate) fn placed(place: SceneBox, size: (f32, f32), at: [u16; 2]) -> (f32, f
     )
 }
 
+/// The factor to draw at for a chosen size (per cent), made smaller if what
+/// is seen (`natural`, at the usual size) wouldn't fit on the screen.
+pub(crate) fn factor(place: SceneBox, natural: (f32, f32), size: u16) -> f32 {
+    let want = f32::from(size.clamp(*crate::SIZES.start(), *crate::SIZES.end())) / 100.0;
+    if want <= 1.0 {
+        return want;
+    }
+    let fits =
+        (place.width as f32 / natural.0.max(1.0)).min(place.height as f32 / natural.1.max(1.0));
+    // Room to spare for the tape, the tilt and the pages that reach past it.
+    want.min((fits * 0.9).max(1.0))
+}
+
 /// The place to save for something seen at `[left, top, width, height]`.
 pub fn spot_of(place: SceneBox, [x, y, w, h]: [f32; 4]) -> [u16; 2] {
     let one = |screen: u32, middle: f32| {
@@ -38,6 +51,24 @@ pub fn spot_of(place: SceneBox, [x, y, w, h]: [f32; 4]) -> [u16; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_size_never_outgrows_the_screen() {
+        let place = SceneBox {
+            x: 0,
+            y: 0,
+            width: 1000,
+            height: 1000,
+            scale: 1.0,
+        };
+        assert_eq!(factor(place, (100.0, 100.0), 100), 1.0);
+        assert_eq!(factor(place, (100.0, 100.0), 250), 2.5);
+        assert_eq!(factor(place, (500.0, 100.0), 300), 1.8);
+        // Out of range, and a thing already as wide as the screen.
+        assert_eq!(factor(place, (100.0, 100.0), 9), 0.5);
+        assert_eq!(factor(place, (100.0, 100.0), 9000), 3.0);
+        assert_eq!(factor(place, (990.0, 100.0), 200), 1.0);
+    }
 
     #[test]
     fn a_place_comes_back_where_it_was_on_any_screen() {

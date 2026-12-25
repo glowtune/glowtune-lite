@@ -68,6 +68,7 @@ fn main() {
                 seq: 1,
                 playing: true,
                 at: None,
+                size: 100,
             }),
         };
         let (w, h, px) = render_scene_rgba(&state, 0.6).unwrap_or_else(|e| panic!("{look:?}: {e}"));

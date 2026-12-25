@@ -47,9 +47,6 @@ jobs:
       - name: Test
         run: cargo test --locked --workspace
 
-      - name: Install the Tauri CLI
-        run: cargo install tauri-cli --version 2.12.4 --locked
-
       - name: Build the installer
         shell: bash
         env:
@@ -57,7 +54,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           cd lite
-          cargo tauri build --config tauri.updater.conf.json
+          # The ready-built Tauri CLI: compiling it took over 20 minutes.
+          npx --yes @tauri-apps/cli@2.12.4 build --config tauri.updater.conf.json
 
       # GitHub changes spaces in file names on upload, so none are used.
       - name: Checksums and update manifest
@@ -82,5 +80,17 @@ jobs:
         run: |
           cd target/release/bundle/nsis
           exe="Glowtune-Lite_${VERSION}_x64-setup.exe"
-          gh release create "$GITHUB_REF_NAME" "$exe" "$exe.sig" latest.json SHA256SUMS.txt \
-            --draft --title "Glowtune Lite $VERSION" --generate-notes
+          notes="$GITHUB_WORKSPACE/docs/release-notes-$VERSION.md"
+          files=("$exe" "$exe.sig" latest.json SHA256SUMS.txt)
+          # A rebuilt version replaces its own draft, never a published release.
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" != "true" ]; then
+              echo "::error::$GITHUB_REF_NAME is already published; raise the version instead"
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+              --draft --title "Glowtune Lite $VERSION" --notes-file "$notes"
+          fi
